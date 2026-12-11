@@ -1,4 +1,4 @@
-pub const APP_CSS: &str = r#"
+pub const APP_CSS: &str = r"
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0e14; color: #cbd5e1; font-family: sans-serif; font-size: 13px; }
 .app { width: 100vw; height: 100vh; min-height: 100vh; display: flex; flex-direction: column; background: #0b0e14; overflow: hidden; }
@@ -86,4 +86,4 @@ pre.fields { margin: 0; white-space: pre-wrap; word-break: break-word; color: #9
 .sev-DEBUG { color: #64748b; }
 .empty { padding: 16px; color: #64748b; font-size: 10px; text-align: center; }
 .count { color: #64748b; font-size: 9px; }
-"#;
+";

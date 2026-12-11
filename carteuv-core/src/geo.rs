@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 
 use crate::model::{
     GeoPoint, MapModel, MapTileView, MapView, TILE_SIZE, TileKey, TileRequest, TrailView,
-    MAP_VIEW_HEIGHT, MAP_VIEW_WIDTH,
 };
 
 const MAX_LATITUDE: f64 = 85.051_128_78;
@@ -45,6 +44,7 @@ pub fn lat_lon_to_world(lat: f64, lon: f64, zoom: u8) -> (f64, f64) {
 pub fn world_to_lat_lon(x: f64, y: f64, zoom: u8) -> (f64, f64) {
     let world = world_size(zoom);
     let lon = (x / world).mul_add(360.0, -180.0);
+    let lon = (lon + 180.0).rem_euclid(360.0) - 180.0;
     let n = std::f64::consts::PI - 2.0 * std::f64::consts::PI * y / world;
     let lat = n.sinh().atan().to_degrees();
 
@@ -52,40 +52,49 @@ pub fn world_to_lat_lon(x: f64, y: f64, zoom: u8) -> (f64, f64) {
 }
 
 #[must_use]
-pub fn project(point: GeoPoint, center_lat: f64, center_lon: f64, zoom: u8) -> (f64, f64) {
-    let (center_x, center_y) = lat_lon_to_world(center_lat, center_lon, zoom);
-    let (point_x, point_y) = lat_lon_to_world(point.lat, point.lon, zoom);
-
-    (
-        MAP_VIEW_WIDTH / 2.0 + point_x - center_x,
-        MAP_VIEW_HEIGHT / 2.0 + point_y - center_y,
-    )
-}
-
-#[must_use]
-pub fn pan_center(
+pub fn project(
+    point: GeoPoint,
     center_lat: f64,
     center_lon: f64,
     zoom: u8,
-    dx: f64,
-    dy: f64,
+    width: f64,
+    height: f64,
 ) -> (f64, f64) {
+    let (center_x, center_y) = lat_lon_to_world(center_lat, center_lon, zoom);
+    let (point_x, point_y) = lat_lon_to_world(point.lat, point.lon, zoom);
+    let world = world_size(zoom);
+    let mut dx = point_x - center_x;
+
+    if dx > world / 2.0 {
+        dx -= world;
+    } else if dx < -world / 2.0 {
+        dx += world;
+    }
+
+    (width / 2.0 + dx, height / 2.0 + point_y - center_y)
+}
+
+#[must_use]
+pub fn pan_center(center_lat: f64, center_lon: f64, zoom: u8, dx: f64, dy: f64) -> (f64, f64) {
     let (cx, cy) = lat_lon_to_world(center_lat, center_lon, zoom);
     let (lat, lon) = world_to_lat_lon(cx - dx, cy - dy, zoom);
 
     (lat.clamp(-MAX_LATITUDE, MAX_LATITUDE), lon)
 }
 
+#[allow(clippy::cast_possible_truncation)]
 #[must_use]
 pub fn visible_tile_layouts(map: &MapModel) -> Vec<MapTileLayout> {
     let zoom = clamp_zoom(map.zoom);
+    let width = map.viewport_width.max(1.0);
+    let height = map.viewport_height.max(1.0);
     let (center_x, center_y) = lat_lon_to_world(map.center_lat, map.center_lon, zoom);
-    let tiles_per_side = i32::from(1_u8 << zoom);
+    let tiles_per_side = 1_i32.checked_shl(u32::from(zoom)).unwrap_or(i32::MAX);
 
-    let min_x = ((center_x - MAP_VIEW_WIDTH / 2.0) / TILE_SIZE).floor() as i32 - 1;
-    let max_x = ((center_x + MAP_VIEW_WIDTH / 2.0) / TILE_SIZE).floor() as i32 + 1;
-    let min_y = ((center_y - MAP_VIEW_HEIGHT / 2.0) / TILE_SIZE).floor() as i32 - 1;
-    let max_y = ((center_y + MAP_VIEW_HEIGHT / 2.0) / TILE_SIZE).floor() as i32 + 1;
+    let min_x = ((center_x - width / 2.0) / TILE_SIZE).floor() as i32 - 1;
+    let max_x = ((center_x + width / 2.0) / TILE_SIZE).floor() as i32 + 1;
+    let min_y = ((center_y - height / 2.0) / TILE_SIZE).floor() as i32 - 1;
+    let max_y = ((center_y + height / 2.0) / TILE_SIZE).floor() as i32 + 1;
 
     let mut layouts = Vec::new();
 
@@ -99,14 +108,13 @@ pub fn visible_tile_layouts(map: &MapModel) -> Vec<MapTileLayout> {
             let key = TileKey {
                 source: map.source,
                 zoom,
-                x: wrapped_x as u32,
-                y: tile_y as u32,
+                x: wrapped_x.cast_unsigned(),
+                y: tile_y.cast_unsigned(),
             };
-            let x = tile_x as f64 * TILE_SIZE - center_x + MAP_VIEW_WIDTH / 2.0;
-            let y = tile_y as f64 * TILE_SIZE - center_y + MAP_VIEW_HEIGHT / 2.0;
+            let x = f64::from(tile_x) * TILE_SIZE - center_x + width / 2.0;
+            let y = f64::from(tile_y) * TILE_SIZE - center_y + height / 2.0;
 
-            if x > MAP_VIEW_WIDTH || y > MAP_VIEW_HEIGHT || x + TILE_SIZE < 0.0 || y + TILE_SIZE < 0.0
-            {
+            if x > width || y > height || x + TILE_SIZE < 0.0 || y + TILE_SIZE < 0.0 {
                 continue;
             }
 
@@ -140,7 +148,11 @@ pub fn missing_tile_requests(map: &MapModel) -> Vec<TileRequest> {
 }
 
 #[must_use]
-pub fn fit_view(points: impl IntoIterator<Item = GeoPoint>) -> Option<(f64, f64, u8)> {
+pub fn fit_view(
+    points: impl IntoIterator<Item = GeoPoint>,
+    width: f64,
+    height: f64,
+) -> Option<(f64, f64, u8)> {
     let mut min_lat = f64::MAX;
     let mut max_lat = f64::MIN;
     let mut min_lon = f64::MAX;
@@ -163,10 +175,10 @@ pub fn fit_view(points: impl IntoIterator<Item = GeoPoint>) -> Option<(f64, f64,
         return None;
     }
 
-    let center_lat = (min_lat + max_lat) / 2.0;
-    let center_lon = (min_lon + max_lon) / 2.0;
-    let target_width = MAP_VIEW_WIDTH * 0.72;
-    let target_height = MAP_VIEW_HEIGHT * 0.72;
+    let center_lat = f64::midpoint(min_lat, max_lat);
+    let center_lon = f64::midpoint(min_lon, max_lon);
+    let target_width = width.max(1.0) * 0.72;
+    let target_height = height.max(1.0) * 0.72;
 
     let mut zoom = MAX_ZOOM;
     while zoom > MIN_ZOOM {
@@ -185,6 +197,8 @@ pub fn fit_view(points: impl IntoIterator<Item = GeoPoint>) -> Option<(f64, f64,
 
 #[must_use]
 pub fn build_map_view(map: &MapModel) -> MapView {
+    let width = map.viewport_width.max(1.0);
+    let height = map.viewport_height.max(1.0);
     let tiles = visible_tile_layouts(map)
         .into_iter()
         .map(|layout| MapTileView {
@@ -194,6 +208,16 @@ pub fn build_map_view(map: &MapModel) -> MapView {
             data_url: None,
         })
         .collect::<Vec<_>>();
+    let project_point = |point| {
+        project(
+            point,
+            map.center_lat,
+            map.center_lon,
+            map.zoom,
+            width,
+            height,
+        )
+    };
 
     MapView {
         center_lat: map.center_lat,
@@ -205,48 +229,35 @@ pub fn build_map_view(map: &MapModel) -> MapView {
         show_vehicle: map.show_vehicle,
         show_gps1: map.show_gps1,
         show_gps2: map.show_gps2,
+        width,
+        height,
         tiles,
-        vehicle_trail: project_trail(&map.vehicle_trail, map),
-        gps1_trail: project_trail(&map.gps1_trail, map),
-        gps2_trail: project_trail(&map.gps2_trail, map),
-        home: map
-            .home
-            .map(|point| project(point, map.center_lat, map.center_lon, map.zoom)),
-        current: map
-            .current
-            .map(|point| project(point, map.center_lat, map.center_lon, map.zoom)),
+        vehicle_trail: project_trail(&map.vehicle_trail, project_point),
+        gps1_trail: project_trail(&map.gps1_trail, project_point),
+        gps2_trail: project_trail(&map.gps2_trail, project_point),
+        home: map.home.map(project_point),
+        current: map.current.map(project_point),
         heading_deg: map.heading_deg,
         has_position: map.has_position,
     }
 }
 
-fn project_trail(points: &[GeoPoint], map: &MapModel) -> TrailView {
+fn project_trail(points: &[GeoPoint], project_point: impl Fn(GeoPoint) -> (f64, f64)) -> TrailView {
     let step = points.len().div_ceil(TRAIL_RENDER_POINTS).max(1);
     let mut projected = Vec::with_capacity(points.len().min(TRAIL_RENDER_POINTS) + 1);
 
     for point in points.iter().step_by(step) {
-        if !point.is_valid() {
-            continue;
+        if point.is_valid() {
+            projected.push(project_point(*point));
         }
-
-        let (x, y) = project(*point, map.center_lat, map.center_lon, map.zoom);
-        projected.push((x, y));
     }
 
-    if let Some(last) = points.last() {
-        if projected.last().copied() != Some(project(
-            *last,
-            map.center_lat,
-            map.center_lon,
-            map.zoom,
-        )) && last.is_valid()
-        {
-            projected.push(project(
-                *last,
-                map.center_lat,
-                map.center_lon,
-                map.zoom,
-            ));
+    if let Some(last) = points.last()
+        && last.is_valid()
+    {
+        let projected_last = project_point(*last);
+        if projected.last().copied() != Some(projected_last) {
+            projected.push(projected_last);
         }
     }
 

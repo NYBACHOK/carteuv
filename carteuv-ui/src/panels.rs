@@ -262,4 +262,3 @@ fn params_body(vm: &ViewModel) -> Element {
         }
     }
 }
-

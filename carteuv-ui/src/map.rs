@@ -4,15 +4,24 @@ use carteuv_common::Shell;
 use carteuv_core::{Event, MapSource, UiEvent, ViewModel};
 use dioxus::prelude::*;
 
-use crate::util::trail_points;
-
-const MAP_VIEW_BOX: &str = "0 0 1280 720";
+use crate::{util::trail_points, viewport};
 
 #[component]
 pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
     let map = &vm.map;
     let mut drag_last = use_signal(|| None::<(f64, f64)>);
+    let map_size = viewport::use_map_size();
+
+    use_effect({
+        let shell = shell.clone();
+        move || {
+            let (width, height) = map_size();
+            shell.dispatch(Event::Ui(UiEvent::MapResize { width, height }));
+        }
+    });
+
+    let view_box = format!("0 0 {:.1} {:.1}", map.width, map.height);
 
     let vehicle_points = trail_points(&map.vehicle_trail.points);
     let gps1_points = trail_points(&map.gps1_trail.points);
@@ -32,16 +41,8 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     } else {
         "layer off"
     };
-    let gps1_layer_class = if map.show_gps1 {
-        "layer"
-    } else {
-        "layer off"
-    };
-    let gps2_layer_class = if map.show_gps2 {
-        "layer"
-    } else {
-        "layer off"
-    };
+    let gps1_layer_class = if map.show_gps1 { "layer" } else { "layer off" };
+    let gps2_layer_class = if map.show_gps2 { "layer" } else { "layer off" };
     let current = map
         .current
         .map(|(x, y)| (x, y, map.heading_deg.unwrap_or(0.0)));
@@ -89,9 +90,9 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
 
                 svg {
                     class: "map-svg",
-                    view_box: MAP_VIEW_BOX,
-                    preserve_aspect_ratio: "xMidYMid slice",
-                    rect { x: "0", y: "0", width: "1280", height: "720", fill: "#0f172a" }
+                    view_box: "{view_box}",
+                    preserve_aspect_ratio: "none",
+                    rect { x: "0", y: "0", width: "{map.width}", height: "{map.height}", fill: "#0f172a" }
 
                     for tile in map.tiles.iter() {
                         if let Some(data) = &tile.data_url {
@@ -152,12 +153,11 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                             stroke: "#e2e8f0",
                             stroke_width: "2",
                         }
-                        text {
-                            x: "{x + 9.0}",
-                            y: "{y + 4.0}",
+                        circle {
+                            cx: "{x}",
+                            cy: "{y}",
+                            r: "2",
                             fill: "#e2e8f0",
-                            font_size: "12",
-                            "H"
                         }
                     }
 

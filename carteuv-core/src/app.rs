@@ -31,6 +31,7 @@ impl crux_core::App for CarteuvApp {
     type ViewModel = ViewModel;
     type Effect = Effect;
 
+    #[allow(clippy::too_many_lines)]
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         let mut commands: Vec<Command<Effect, Event>> = Vec::new();
         let mut tiles_changed = false;
@@ -38,7 +39,7 @@ impl crux_core::App for CarteuvApp {
         match event {
             Event::Init => {
                 model.connection.phase = LinkPhase::Scanning;
-                model.connection.detail = "Looking for a MAVLink stream…".to_owned();
+                "Looking for a MAVLink stream…".clone_into(&mut model.connection.detail);
                 commands.push(scan_command());
                 tiles_changed = true;
             }
@@ -46,35 +47,42 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::ConnectionInputChanged(value) => {
                     model.connection.input = value;
                 }
-                UiEvent::ConnectToggle => {
-                    match model.connection.phase {
-                        LinkPhase::Connected | LinkPhase::Connecting => {
-                            model.connection.phase = LinkPhase::Disconnecting;
-                            model.connection.detail = "Disconnecting…".to_owned();
+                UiEvent::ConnectToggle => match model.connection.phase {
+                    LinkPhase::Connected | LinkPhase::Connecting => {
+                        model.connection.phase = LinkPhase::Disconnecting;
+                        "Disconnecting…".clone_into(&mut model.connection.detail);
+                        let command: Command<Effect, Event> =
+                            Command::notify_shell(DisconnectOperation).into();
+                        commands.push(command);
+                    }
+                    LinkPhase::Disconnected | LinkPhase::Error | LinkPhase::Scanning => {
+                        let url = model.connection.input.trim().to_owned();
+                        if url.is_empty() {
+                            model.connection.phase = LinkPhase::Error;
+                            "Enter a MAVLink address first"
+                                .clone_into(&mut model.connection.detail);
+                        } else {
+                            model.connection.phase = LinkPhase::Connecting;
+                            model.connection.detail = format!("Connecting to {url}…");
                             let command: Command<Effect, Event> =
-                                Command::notify_shell(DisconnectOperation).into();
+                                Command::notify_shell(ConnectOperation { url }).into();
                             commands.push(command);
                         }
-                        LinkPhase::Disconnected | LinkPhase::Error | LinkPhase::Scanning => {
-                            let url = model.connection.input.trim().to_owned();
-                            if url.is_empty() {
-                                model.connection.phase = LinkPhase::Error;
-                                model.connection.detail = "Enter a MAVLink address first".to_owned();
-                            } else {
-                                model.connection.phase = LinkPhase::Connecting;
-                                model.connection.detail = format!("Connecting to {url}…");
-                                let command: Command<Effect, Event> =
-                                    Command::notify_shell(ConnectOperation { url }).into();
-                                commands.push(command);
-                            }
-                        }
-                        LinkPhase::Disconnecting => {}
                     }
-                }
+                    LinkPhase::Disconnecting => {}
+                },
                 UiEvent::ScanClicked => {
-                    model.connection.phase = LinkPhase::Scanning;
-                    model.connection.detail = "Scanning UDP ports…".to_owned();
-                    commands.push(scan_command());
+                    if matches!(
+                        model.connection.phase,
+                        LinkPhase::Connected | LinkPhase::Connecting | LinkPhase::Disconnecting
+                    ) {
+                        "Disconnect before scanning for another stream"
+                            .clone_into(&mut model.connection.detail);
+                    } else {
+                        model.connection.phase = LinkPhase::Scanning;
+                        "Scanning UDP ports…".clone_into(&mut model.connection.detail);
+                        commands.push(scan_command());
+                    }
                 }
 
                 UiEvent::MapZoomIn => {
@@ -87,17 +95,19 @@ impl crux_core::App for CarteuvApp {
                 }
                 UiEvent::MapFollowToggle => {
                     model.map.follow = !model.map.follow;
-                    if model.map.follow {
-                        if let Some(current) = model.map.current {
-                            model.map.center_lat = current.lat;
-                            model.map.center_lon = current.lon;
-                            tiles_changed = true;
-                        }
+                    if model.map.follow
+                        && let Some(current) = model.map.current
+                    {
+                        model.map.center_lat = current.lat;
+                        model.map.center_lon = current.lon;
+                        tiles_changed = true;
                     }
                 }
                 UiEvent::MapFit => {
                     let points = all_view_points(&model.map);
-                    if let Some((lat, lon, zoom)) = fit_view(points) {
+                    if let Some((lat, lon, zoom)) =
+                        fit_view(points, model.map.viewport_width, model.map.viewport_height)
+                    {
                         model.map.center_lat = lat;
                         model.map.center_lon = lon;
                         model.map.zoom = zoom;
@@ -128,6 +138,18 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::MapSource(source) => {
                     model.map.source = source;
                     tiles_changed = true;
+                }
+                UiEvent::MapResize { width, height } => {
+                    let width = width.max(200.0);
+                    let height = height.max(150.0);
+
+                    if (model.map.viewport_width - width).abs() > 0.5
+                        || (model.map.viewport_height - height).abs() > 0.5
+                    {
+                        model.map.viewport_width = width;
+                        model.map.viewport_height = height;
+                        tiles_changed = true;
+                    }
                 }
                 UiEvent::ToggleVehicleTrail => {
                     model.map.show_vehicle = !model.map.show_vehicle;
@@ -192,6 +214,9 @@ impl crux_core::App for CarteuvApp {
                 LinkEvent::Connecting { url } => {
                     model.connection.phase = LinkPhase::Connecting;
                     model.connection.url = Some(url.clone());
+                    model.connection.system_id = None;
+                    model.connection.component_id = None;
+                    model.connection.vehicle = None;
                     model.connection.detail = format!("Connecting to {url}…");
                 }
                 LinkEvent::Connected {
@@ -211,14 +236,16 @@ impl crux_core::App for CarteuvApp {
                 }
                 LinkEvent::Disconnected => {
                     model.connection.phase = LinkPhase::Disconnected;
-                    model.connection.detail = "Disconnected".to_owned();
+                    "Disconnected".clone_into(&mut model.connection.detail);
                     model.connection.system_id = None;
                     model.connection.component_id = None;
+                    model.connection.vehicle = None;
                     model.stats = Stats::default();
                 }
                 LinkEvent::Error(error) => {
                     model.connection.phase = LinkPhase::Error;
                     model.connection.detail = error;
+                    model.connection.vehicle = None;
                     model.stats = Stats::default();
                 }
             },
@@ -237,7 +264,7 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::Home(point) => {
-                if point.is_valid() {
+                if point.is_valid() && (point.lat != 0.0 || point.lon != 0.0) && point.alt != 0.0 {
                     model.map.home = Some(point);
                 }
             }
@@ -284,28 +311,33 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::ScanFinished(result) => {
-                model.connection.phase = LinkPhase::Disconnected;
-                model.scan_results = result.ports.clone();
+                model.scan_results.clone_from(&result.ports);
+                let busy = matches!(
+                    model.connection.phase,
+                    LinkPhase::Connected | LinkPhase::Connecting | LinkPhase::Disconnecting
+                );
 
-                if let Some(port) = result.ports.first() {
-                    model.connection.input = port.url.clone();
+                if busy {
+                    model.connection.detail =
+                        format!("Scan found {} MAVLink port(s)", result.ports.len());
+                } else if let Some(port) = result.ports.first() {
+                    model.connection.input.clone_from(&port.url);
                     model.connection.phase = LinkPhase::Connecting;
                     model.connection.detail = format!(
                         "Found MAVLink on UDP {}{}",
                         port.port,
                         port.system_id
-                            .map(|id| format!(" (system {id})"))
-                            .unwrap_or_default()
+                            .map_or_default(|id| format!(" (system {id})"))
                     );
-                    let command: Command<Effect, Event> =
-                        Command::notify_shell(ConnectOperation {
-                            url: port.url.clone(),
-                        })
-                        .into();
+                    let command: Command<Effect, Event> = Command::notify_shell(ConnectOperation {
+                        url: port.url.clone(),
+                    })
+                    .into();
                     commands.push(command);
                 } else {
-                    model.connection.detail =
-                        "No MAVLink stream found — enter an address manually".to_owned();
+                    model.connection.phase = LinkPhase::Disconnected;
+                    "No MAVLink stream found — enter an address manually"
+                        .clone_into(&mut model.connection.detail);
                 }
             }
         }
@@ -394,7 +426,10 @@ fn forwarding_command(model: &Model) -> Command<Effect, Event> {
 
 fn tile_command(model: &mut Model) -> Command<Effect, Event> {
     let requests = missing_tile_requests(&model.map);
-    let visible_keys = requests.iter().map(|request| request.key).collect::<BTreeSet<_>>();
+    let visible_keys = requests
+        .iter()
+        .map(|request| request.key)
+        .collect::<BTreeSet<_>>();
 
     if visible_keys == model.last_tile_request {
         return Command::done();
@@ -415,7 +450,9 @@ fn tile_command(model: &mut Model) -> Command<Effect, Event> {
 }
 
 fn gps_has_fix(sample: &GpsSample) -> bool {
-    sample.fix_type >= 2 && sample.point.is_valid() && (sample.point.lat != 0.0 || sample.point.lon != 0.0)
+    sample.fix_type >= 2
+        && sample.point.is_valid()
+        && (sample.point.lat != 0.0 || sample.point.lon != 0.0)
 }
 
 fn set_current(
@@ -444,5 +481,3 @@ fn set_current(
         *tiles_changed = true;
     }
 }
-
-

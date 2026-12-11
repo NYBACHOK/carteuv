@@ -1,4 +1,4 @@
-//! CarteUV user interface.
+//! `CarteUV` user interface.
 //!
 //! The UI is renderer-agnostic Dioxus code. The `native` feature (default)
 //! launches the Dioxus Native/Blitz renderer; `webview` swaps it for the
@@ -9,6 +9,7 @@ mod map;
 mod panels;
 mod style;
 mod util;
+mod viewport;
 
 pub use app::Carteuv;
 
@@ -19,7 +20,7 @@ pub fn run() {
     {
         let attributes = dioxus_native::WindowAttributes::default()
             .with_title("CarteUV — MAVLink GCS")
-            .with_inner_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
+            .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
         let config = dioxus_native::Config::new().with_window_attributes(attributes);
         dioxus_native::launch_cfg(Carteuv, vec![], vec![Box::new(config)]);
     }

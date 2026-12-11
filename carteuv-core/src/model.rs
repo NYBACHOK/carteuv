@@ -1,6 +1,6 @@
-//! Application state and view models for CarteUV.
+//! Application state and view models for `CarteUV`.
 //!
-//! The core keeps all durable UI state. The shell only translates MAVLink
+//! The core keeps all durable UI state. The shell only translates `MAVLink`
 //! traffic and tile bitmaps into [`events`](crate::events) and performs the
 //! effects requested by [`CarteuvApp`](crate::CarteuvApp).
 
@@ -9,11 +9,7 @@ use std::{
     sync::Arc,
 };
 
-/// Logical map viewport used for tile placement and vector overlays.
-///
-/// Keeping a fixed view box makes rendering independent from the actual window
-/// size. The SVG scales this box into the available map area with
-/// `preserveAspectRatio="xMidYMid slice"`.
+/// Initial logical map viewport used before the shell reports a real size.
 pub const MAP_VIEW_WIDTH: f64 = 1280.0;
 pub const MAP_VIEW_HEIGHT: f64 = 720.0;
 
@@ -48,8 +44,7 @@ impl GeoPoint {
     }
 
     fn is_close_to(self, other: Self) -> bool {
-        (self.lat - other.lat).abs() < 0.000_000_1
-            && (self.lon - other.lon).abs() < 0.000_000_1
+        (self.lat - other.lat).abs() < 0.000_000_1 && (self.lon - other.lon).abs() < 0.000_000_1
     }
 }
 
@@ -262,6 +257,7 @@ impl Default for ConnectionModel {
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct MapModel {
     pub center_lat: f64,
@@ -272,6 +268,8 @@ pub struct MapModel {
     pub show_vehicle: bool,
     pub show_gps1: bool,
     pub show_gps2: bool,
+    pub viewport_width: f64,
+    pub viewport_height: f64,
     pub vehicle_trail: Vec<GeoPoint>,
     pub gps1_trail: Vec<GeoPoint>,
     pub gps2_trail: Vec<GeoPoint>,
@@ -292,6 +290,8 @@ impl Default for MapModel {
             show_vehicle: true,
             show_gps1: true,
             show_gps2: true,
+            viewport_width: MAP_VIEW_WIDTH,
+            viewport_height: MAP_VIEW_HEIGHT,
             vehicle_trail: Vec::new(),
             gps1_trail: Vec::new(),
             gps2_trail: Vec::new(),
@@ -321,10 +321,10 @@ fn push_trail_point(trail: &mut Vec<GeoPoint>, point: GeoPoint) {
         return;
     }
 
-    if let Some(last) = trail.last() {
-        if last.is_close_to(point) {
-            return;
-        }
+    if let Some(last) = trail.last()
+        && last.is_close_to(point)
+    {
+        return;
     }
 
     trail.push(point);
@@ -335,25 +335,13 @@ fn push_trail_point(trail: &mut Vec<GeoPoint>, point: GeoPoint) {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct InspectorModel {
     pub messages: BTreeMap<String, MessageInfo>,
     pub filter: String,
     pub paused: bool,
     pub selected: Option<String>,
     pub cleared_messages: u64,
-}
-
-impl Default for InspectorModel {
-    fn default() -> Self {
-        Self {
-            messages: BTreeMap::new(),
-            filter: String::new(),
-            paused: false,
-            selected: None,
-            cleared_messages: 0,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,6 +428,7 @@ pub struct TrailView {
     pub points: Vec<(f64, f64)>,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct MapView {
     pub center_lat: f64,
@@ -451,6 +440,8 @@ pub struct MapView {
     pub show_vehicle: bool,
     pub show_gps1: bool,
     pub show_gps2: bool,
+    pub width: f64,
+    pub height: f64,
     pub tiles: Vec<MapTileView>,
     pub vehicle_trail: TrailView,
     pub gps1_trail: TrailView,
@@ -461,7 +452,7 @@ pub struct MapView {
     pub has_position: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct InspectorView {
     pub messages: Vec<MessageInfo>,
     pub filter: String,
@@ -504,6 +495,8 @@ impl Default for MapView {
             show_vehicle: true,
             show_gps1: true,
             show_gps2: true,
+            width: MAP_VIEW_WIDTH,
+            height: MAP_VIEW_HEIGHT,
             tiles: Vec::new(),
             vehicle_trail: TrailView { points: Vec::new() },
             gps1_trail: TrailView { points: Vec::new() },
@@ -512,17 +505,6 @@ impl Default for MapView {
             current: None,
             heading_deg: None,
             has_position: false,
-        }
-    }
-}
-
-impl Default for InspectorView {
-    fn default() -> Self {
-        Self {
-            messages: Vec::new(),
-            filter: String::new(),
-            paused: false,
-            selected: None,
         }
     }
 }

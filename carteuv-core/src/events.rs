@@ -1,7 +1,7 @@
 //! Events accepted by the Crux core.
 //!
 //! The shell translates everything that happens outside the core into these
-//! values. Keeping the MAVLink crate out of the core keeps the application
+//! values. Keeping the `MAVLink` crate out of the core keeps the application
 //! logic testable and independent from the transport.
 
 use crate::model::{
@@ -23,7 +23,7 @@ pub enum Event {
     Position(PositionSample),
     /// Home position reported by the vehicle.
     Home(crate::model::GeoPoint),
-    /// A MAVLink message for the inspector.
+    /// A `MAVLink` message for the inspector.
     Message(MessageSample),
     /// A text message from the vehicle.
     StatusText(StatusText),
@@ -35,13 +35,15 @@ pub enum Event {
     Stats(Stats),
     /// One or more raster map tiles finished downloading.
     TilesLoaded(Vec<TileData>),
-    /// UDP MAVLink autodetection finished.
+    /// UDP `MAVLink` autodetection finished.
     ScanFinished(ScanResult),
 }
 
 #[derive(Debug, Clone)]
 pub enum LinkEvent {
-    Connecting { url: String },
+    Connecting {
+        url: String,
+    },
     Connected {
         url: String,
         system_id: u8,
@@ -64,6 +66,7 @@ pub enum UiEvent {
     MapPan { dx: f64, dy: f64 },
     MapSourceToggle,
     MapSource(MapSource),
+    MapResize { width: f64, height: f64 },
     ToggleVehicleTrail,
     ToggleGps1Trail,
     ToggleGps2Trail,

@@ -1,6 +1,6 @@
 //! Rust shell for the Crux core.
 //!
-//! Owns the runtime, the MAVLink transport, UDP autodetection, map tile
+//! Owns the runtime, the `MAVLink` transport, UDP autodetection, map tile
 //! downloads and the forwarding fan-out. The UI only dispatches events and
 //! subscribes to the latest view model.
 
@@ -23,6 +23,11 @@ pub struct Shell {
 }
 
 impl Shell {
+    /// Create the shell and start its background event loop.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the Tokio runtime for the shell cannot be created.
     #[must_use]
     pub fn new() -> Self {
         let runtime = Builder::new_multi_thread()

@@ -1,8 +1,8 @@
-//! UDP MAVLink autodetection.
+//! UDP `MAVLink` autodetection.
 //!
 //! GCS connections are normally `udpin` sockets on one of the well-known
-//! MAVLink ports. We briefly bind the candidate ports and look for a valid
-//! MAVLink frame before handing the winning port to the real connection.
+//! `MAVLink` ports. We briefly bind the candidate ports and look for a valid
+//! `MAVLink` frame before handing the winning port to the real connection.
 
 use std::time::Duration;
 
@@ -70,16 +70,25 @@ async fn scan_one(port: u16) -> Option<ScanPort> {
 
 fn mavlink_system_id(packet: &[u8]) -> Option<u8> {
     match packet {
-        [0xFE, payload_len, _seq, system_id, _component_id, _message_id, ..]
-            if usize::from(*payload_len) + 8 <= packet.len() =>
-        {
-            Some(*system_id)
-        }
-        [0xFD, payload_len, _incompat, _compat, _seq, system_id, _component_id, ..]
-            if usize::from(*payload_len) + 12 <= packet.len() =>
-        {
-            Some(*system_id)
-        }
+        [
+            0xFE,
+            payload_len,
+            _seq,
+            system_id,
+            _component_id,
+            _message_id,
+            ..,
+        ] if usize::from(*payload_len) + 8 <= packet.len() => Some(*system_id),
+        [
+            0xFD,
+            payload_len,
+            _incompat,
+            _compat,
+            _seq,
+            system_id,
+            _component_id,
+            ..,
+        ] if usize::from(*payload_len) + 12 <= packet.len() => Some(*system_id),
         _ => None,
     }
 }

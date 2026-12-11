@@ -1,0 +1,80 @@
+# CarteUV
+
+A small MAVLink ground-control station built around [Crux](https://github.com/redbadger/crux) and a native [Dioxus](https://dioxuslabs.com/) UI.
+
+The goal is a QGroundControl-like tool with a deliberately small feature set: connect to a UDP MAVLink stream, show the vehicle on a map, inspect incoming messages, read `STATUSTEXT` messages and load parameters.
+
+## Features
+
+- UDP MAVLink connection with manual address entry (`udpin:0.0.0.0:14550`, `udpout:…`, etc.).
+- UDP autodetection: the app scans the usual MAVLink ports on startup and when **Scan** is pressed, then connects to the first stream it finds.
+- Web-Mercator map with two raster sources:
+  - OpenStreetMap
+  - Esri World Imagery satellite tiles
+- Vehicle trail from `GLOBAL_POSITION_INT`, plus separate GPS1 (`GPS_RAW_INT`) and GPS2 (`GPS2_RAW`) trails.
+- Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch.
+- QGC-style MAVLink inspector:
+  - every received message type, count, ID and latest fields;
+  - filter, pause and clear;
+  - select a message type to inspect its latest decoded values.
+- `STATUSTEXT` pane with severity and timestamp.
+- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values.
+- MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
+- Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
+- VSCode-like left and right activity bars. The right bar controls two independently selectable panes (inspector, messages, parameters) and can split or collapse them.
+
+## Workspace layout
+
+| Crate | Responsibility |
+| --- | --- |
+| `carteuv-core` | Crux application: model, events, effects, map projection, view models. No I/O. |
+| `carteuv-common` | Rust shell for Crux: Tokio runtime, MAVLink transport, UDP scan, tile downloader, forwarding fan-out. |
+| `carteuv-ui` | Dioxus components and styling. Native renderer by default, webview variant behind a feature. |
+
+The shell feeds decoded MAVLink events into the core and executes the core's effects. The UI only dispatches events and renders the latest `ViewModel`.
+
+## Build and run
+
+```bash
+cargo run -p carteuv-ui
+```
+
+The native renderer uses `dioxus-native`/Blitz with the Vello GPU renderer. A Vulkan-capable driver is recommended. The build needs the usual native development packages for Dioxus Native (X11/Wayland, OpenSSL, fonts).
+
+Run the local MAVLink simulator in another terminal:
+
+```bash
+cargo run -p carteuv-common --example sim
+```
+
+The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text and parameters on `udpout:127.0.0.1:14550`. CarteUV should detect and connect to it automatically.
+
+### Webview variant
+
+The UI is renderer-agnostic. To build the desktop webview variant instead of Dioxus Native:
+
+```bash
+cargo run -p carteuv-ui --no-default-features --features webview
+```
+
+The webview build needs the platform WebView development libraries.
+
+## Controls
+
+- **Connect / Disconnect** toggles the entered address.
+- **Scan** searches the standard UDP MAVLink ports and auto-connects.
+- **FORWARD** adds `udpout:` fan-out targets. Each received message is re-encoded with its original MAVLink header and sent to every target.
+- **+ / − / Follow / Fit / OSM-SAT** control the map.
+- **Vehicle / GPS1 / GPS2** show or hide each trail.
+- The right activity bar selects the top and bottom pane views; the bottom **SPLIT/ONE** button toggles the two-pane layout.
+
+## Notes and limitations
+
+- Only UDP is used by the UI right now. The connection string still accepts other transports supported by the `mavlink` crate.
+- Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded.
+- The map uses the public OpenStreetMap and Esri tile services. Tiles are cached in memory and fetched concurrently, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
+- Mission upload, command execution, joystick control and log recording are intentionally out of scope for this step.
+
+## License
+
+MIT

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use carteuv_core::{LinkPhase, Stats};
 
 #[must_use]
@@ -59,12 +61,13 @@ pub fn trail_points(points: &[(f64, f64)]) -> String {
         if !x.is_finite() || !y.is_finite() {
             continue;
         }
-        text.push_str(&format!("{x:.1},{y:.1} "));
+        let _ = write!(text, "{x:.1},{y:.1} ");
     }
 
     text
 }
 
+#[allow(clippy::cast_precision_loss)]
 #[must_use]
 pub fn bytes(value: u64) -> String {
     const KIB: f64 = 1024.0;

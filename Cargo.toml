@@ -25,7 +25,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1.54", default-features = false }
 
 # ui
-dioxus = { version = "=0.7.3", default-features = false, features = [
+dioxus = { version = "=0.8.0-alpha.4", default-features = false, features = [
     "asset",
     "document",
     "hooks",
@@ -35,12 +35,13 @@ dioxus = { version = "=0.7.3", default-features = false, features = [
     "macro",
     "signals",
 ] }
-dioxus-native = { version = "=0.7.3", default-features = false, features = [
+dioxus-native = { version = "=0.8.0-alpha.4", default-features = false, features = [
     "hot-reload",
     "html",
     "net",
     "svg",
     "system-fonts",
+    "vello-gpu",
 ] }
 
 # logging

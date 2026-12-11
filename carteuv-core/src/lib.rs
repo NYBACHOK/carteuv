@@ -1,4 +1,4 @@
-//! Shared application core for CarteUV.
+//! Shared application core for `CarteUV`.
 //!
 //! The whole application state machine is implemented as a Crux app. Shells
 //! (currently the Rust shell in `carteuv-common`) feed events in and execute

@@ -1,4 +1,4 @@
-//! MAVLink transport, decoding and fan-out.
+//! `MAVLink` transport, decoding and fan-out.
 //!
 //! One incoming stream is fanned out to:
 //! - the Crux core (as structured events),
@@ -14,7 +14,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicU64, AtomicU8, Ordering},
+        atomic::{AtomicU8, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -26,7 +26,7 @@ use carteuv_core::{
 use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader, Message,
     dialects::ardupilotmega::{
-        GLOBAL_POSITION_INT_DATA, GPS2_RAW_DATA, GPS_RAW_INT_DATA, HEARTBEAT_DATA,
+        GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA,
         HOME_POSITION_DATA, MavMessage, MavModeFlag, MavState, MavType, PARAM_REQUEST_LIST_DATA,
     },
 };
@@ -161,6 +161,7 @@ impl Clone for LinkManager {
 }
 
 impl LinkManager {
+    #[must_use]
     pub fn new(events: UnboundedSender<Event>, handle: Handle) -> Self {
         Self {
             active: Arc::new(Mutex::new(None)),
@@ -175,11 +176,13 @@ impl LinkManager {
 
     pub async fn connect(&self, url: String) {
         self.disconnect().await;
+        self.system_id.store(1, Ordering::Relaxed);
+        self.component_id.store(1, Ordering::Relaxed);
 
         let url = normalize_url(&url);
-        let _ = self.events.send(Event::Link(LinkEvent::Connecting {
-            url: url.clone(),
-        }));
+        let _ = self
+            .events
+            .send(Event::Link(LinkEvent::Connecting { url: url.clone() }));
 
         let connection = match connect(url.clone()).await {
             Ok(connection) => Arc::new(connection),
@@ -241,9 +244,7 @@ impl LinkManager {
                 task.abort();
             }
 
-            let _ = self
-                .events
-                .send(Event::Link(LinkEvent::Disconnected));
+            let _ = self.events.send(Event::Link(LinkEvent::Disconnected));
         }
     }
 
@@ -291,17 +292,14 @@ async fn read_loop(
     loop {
         match time::timeout(RECV_TIMEOUT, connection.recv()).await {
             Ok(Ok((header, message))) => {
-                counters.record(encoded_size(&header, &message));
+                counters.record(encoded_size(header, &message));
 
                 if matches!(message, MavMessage::HEARTBEAT(_)) {
                     system_id.store(
                         u8::try_from(header.system_id).unwrap_or(0),
                         Ordering::Relaxed,
                     );
-                    component_id.store(
-                        u8::try_from(header.component_id).unwrap_or(0),
-                        Ordering::Relaxed,
-                    );
+                    component_id.store(header.component_id, Ordering::Relaxed);
                 }
 
                 for event in decode_message(header, &message) {
@@ -352,6 +350,7 @@ async fn heartbeat_loop(connection: MavConnection) {
     }
 }
 
+#[allow(clippy::cast_precision_loss)]
 async fn stats_loop(counters: Arc<Counters>, events: UnboundedSender<Event>) {
     let mut interval = time::interval(STATS_INTERVAL);
     let mut last = Instant::now();
@@ -378,9 +377,9 @@ async fn stats_loop(counters: Arc<Counters>, events: UnboundedSender<Event>) {
     }
 }
 
-fn encoded_size(header: &MavHeader, message: &MavMessage) -> u64 {
+fn encoded_size(header: MavHeader, message: &MavMessage) -> u64 {
     let mut buffer = Vec::with_capacity(300);
-    mavlink::write_v2_msg(&mut buffer, *header, message).map_or(0, |length| length as u64)
+    mavlink::write_v2_msg(&mut buffer, header, message).map_or(0, |length| length as u64)
 }
 
 fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
@@ -388,20 +387,16 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
         id: message.message_id(),
         name: message.message_name().to_owned(),
         system_id: u8::try_from(header.system_id).unwrap_or(0),
-        component_id: u8::try_from(header.component_id).unwrap_or(0),
+        component_id: header.component_id,
         fields: compact_fields(message),
     })];
 
     match message {
         MavMessage::GPS_RAW_INT(data) => {
-            if let Some(sample) = gps_sample(GpsSource::Gps1, data) {
-                events.push(Event::Gps(sample));
-            }
+            events.push(Event::Gps(gps_sample(GpsSource::Gps1, data)));
         }
         MavMessage::GPS2_RAW(data) => {
-            if let Some(sample) = gps2_sample(data) {
-                events.push(Event::Gps(sample));
-            }
+            events.push(Event::Gps(gps2_sample(data)));
         }
         MavMessage::GLOBAL_POSITION_INT(data) => {
             if let Some(sample) = position_sample(data) {
@@ -409,9 +404,7 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
             }
         }
         MavMessage::HOME_POSITION(data) => {
-            if let Some(point) = home_point(data) {
-                events.push(Event::Home(point));
-            }
+            events.push(Event::Home(home_point(data)));
         }
         MavMessage::STATUSTEXT(data) => {
             events.push(Event::StatusText(StatusText {
@@ -435,7 +428,7 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
         MavMessage::HEARTBEAT(data) => {
             let vehicle = VehicleInfo {
                 system_id: u8::try_from(header.system_id).unwrap_or(0),
-                component_id: u8::try_from(header.component_id).unwrap_or(0),
+                component_id: header.component_id,
                 vehicle_type: enum_label(&format!("{:?}", data.mavtype), "MAV_TYPE_"),
                 autopilot: enum_label(&format!("{:?}", data.autopilot), "MAV_AUTOPILOT_"),
                 armed: data
@@ -451,40 +444,40 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
     events
 }
 
-fn gps_sample(source: GpsSource, data: &GPS_RAW_INT_DATA) -> Option<GpsSample> {
+fn gps_sample(source: GpsSource, data: &GPS_RAW_INT_DATA) -> GpsSample {
     let point = GeoPoint::new(
         f64::from(data.lat) / 10_000_000.0,
         f64::from(data.lon) / 10_000_000.0,
         f64::from(data.alt) / 1000.0,
     );
 
-    Some(GpsSample {
+    GpsSample {
         source,
         point,
         fix_type: data.fix_type as u8,
         satellites: (data.satellites_visible != u8::MAX).then_some(data.satellites_visible),
         hdop: (data.eph != u16::MAX).then_some(f32::from(data.eph) / 100.0),
-    })
+    }
 }
 
-fn gps2_sample(data: &GPS2_RAW_DATA) -> Option<GpsSample> {
+fn gps2_sample(data: &GPS2_RAW_DATA) -> GpsSample {
     let point = GeoPoint::new(
         f64::from(data.lat) / 10_000_000.0,
         f64::from(data.lon) / 10_000_000.0,
         f64::from(data.alt) / 1000.0,
     );
 
-    Some(GpsSample {
+    GpsSample {
         source: GpsSource::Gps2,
         point,
         fix_type: data.fix_type as u8,
         satellites: (data.satellites_visible != u8::MAX).then_some(data.satellites_visible),
         hdop: (data.eph != u16::MAX).then_some(f32::from(data.eph) / 100.0),
-    })
+    }
 }
 
 fn position_sample(data: &GLOBAL_POSITION_INT_DATA) -> Option<PositionSample> {
-    if data.lat == i32::MIN || data.lon == i32::MIN {
+    if data.lat == i32::MIN || data.lon == i32::MIN || (data.lat == 0 && data.lon == 0) {
         return None;
     }
 
@@ -498,12 +491,12 @@ fn position_sample(data: &GLOBAL_POSITION_INT_DATA) -> Option<PositionSample> {
     })
 }
 
-fn home_point(data: &HOME_POSITION_DATA) -> Option<GeoPoint> {
-    Some(GeoPoint::new(
+fn home_point(data: &HOME_POSITION_DATA) -> GeoPoint {
+    GeoPoint::new(
         f64::from(data.latitude) / 10_000_000.0,
         f64::from(data.longitude) / 10_000_000.0,
         f64::from(data.altitude) / 1000.0,
-    ))
+    )
 }
 
 fn compact_fields(message: &MavMessage) -> Arc<str> {
@@ -522,6 +515,7 @@ fn enum_label(value: &str, prefix: &str) -> String {
     value.strip_prefix(prefix).unwrap_or(value).to_owned()
 }
 
+#[must_use]
 pub fn normalize_url(url: &str) -> String {
     let url = url.trim();
 

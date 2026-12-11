@@ -63,19 +63,14 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
         .filter(|tile| tile.data_url.is_some())
         .count();
     let tiles_total = vm.map.tiles.len();
-    let vehicle = vm
-        .connection
-        .vehicle
-        .as_ref()
-        .map(|vehicle| {
-            format!(
-                "{} / {}{}",
-                vehicle.vehicle_type,
-                vehicle.autopilot,
-                if vehicle.armed { " / ARMED" } else { "" }
-            )
-        })
-        .unwrap_or_default();
+    let vehicle = vm.connection.vehicle.as_ref().map_or_default(|vehicle| {
+        format!(
+            "{} / {}{}",
+            vehicle.vehicle_type,
+            vehicle.autopilot,
+            if vehicle.armed { " / ARMED" } else { "" }
+        )
+    });
     let detail = vm.connection.detail.clone();
     let connection = vm.connection.input.clone();
     let proxy_input = vm.proxy_input.clone();

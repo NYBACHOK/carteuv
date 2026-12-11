@@ -1,0 +1,181 @@
+//! Tiny `MAVLink` simulator for local UI development.
+//!
+//! Run `cargo run -p carteuv-common --example sim` and then start `CarteUV`.
+//! The example broadcasts to `udpout:127.0.0.1:14550` and follows a short
+//! circular path around Kyiv.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+
+use std::time::Duration;
+
+use mavlink::{
+    AsyncMavConnection, MavHeader,
+    dialects::ardupilotmega::{
+        ATTITUDE_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA,
+        HOME_POSITION_DATA, MavAutopilot, MavMessage, MavModeFlag, MavState, MavType,
+        PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
+    },
+    types::CharArray,
+};
+use tokio::time;
+
+const SYSTEM_ID: u8 = 1;
+const COMPONENT_ID: u8 = 1;
+const HOME_LAT: f64 = 50.450_1;
+const HOME_LON: f64 = 30.523_4;
+const HOME_ALT: f32 = 150.0;
+
+#[allow(clippy::too_many_lines)]
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let connection = mavlink::connect_async::<MavMessage>("udpout:127.0.0.1:14550").await?;
+    let mut sequence = 0_u8;
+    let mut interval = time::interval(Duration::from_millis(500));
+    let started = time::Instant::now();
+    let mut status_index = 0_usize;
+
+    println!("simulating MAVLink on udpout:127.0.0.1:14550");
+
+    loop {
+        interval.tick().await;
+        let elapsed = started.elapsed().as_secs_f64();
+        let angle = elapsed * 0.12;
+        let radius = 0.000_45;
+        let lat = HOME_LAT + radius * angle.sin();
+        let lon = HOME_LON + radius * angle.cos() * 0.65;
+        let alt = HOME_ALT + 8.0 * (angle * 2.0).sin() as f32;
+        let heading = (90.0 - angle.to_degrees()).rem_euclid(360.0) as f32;
+        let header = MavHeader {
+            system_id: u32::from(SYSTEM_ID),
+            component_id: COMPONENT_ID,
+            sequence,
+        };
+        sequence = sequence.wrapping_add(1);
+
+        let messages = vec![
+            MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+                custom_mode: 0,
+                mavtype: MavType::MAV_TYPE_QUADROTOR,
+                autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+                base_mode: MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED,
+                system_status: MavState::MAV_STATE_ACTIVE,
+                mavlink_version: 3,
+            }),
+            MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
+                time_boot_ms: started.elapsed().as_millis() as u32,
+                lat: (lat * 10_000_000.0) as i32,
+                lon: (lon * 10_000_000.0) as i32,
+                alt: (alt * 1000.0) as i32,
+                relative_alt: ((alt - HOME_ALT) * 1000.0) as i32,
+                hdg: (heading * 100.0) as u16,
+                ..Default::default()
+            }),
+            MavMessage::GPS_RAW_INT(GPS_RAW_INT_DATA {
+                time_usec: started.elapsed().as_micros() as u64,
+                fix_type: mavlink::dialects::ardupilotmega::GpsFixType::GPS_FIX_TYPE_3D_FIX,
+                lat: (lat * 10_000_000.0) as i32,
+                lon: (lon * 10_000_000.0) as i32,
+                alt: (alt * 1000.0) as i32,
+                eph: 85,
+                epv: 120,
+                vel: 500,
+                cog: (heading * 100.0) as u16,
+                satellites_visible: 17,
+            }),
+            MavMessage::GPS2_RAW(GPS2_RAW_DATA {
+                time_usec: started.elapsed().as_micros() as u64,
+                fix_type: mavlink::dialects::ardupilotmega::GpsFixType::GPS_FIX_TYPE_3D_FIX,
+                lat: ((lat + 0.000_03) * 10_000_000.0) as i32,
+                lon: ((lon - 0.000_03) * 10_000_000.0) as i32,
+                alt: ((alt + 1.5) * 1000.0) as i32,
+                eph: 105,
+                epv: 150,
+                vel: 500,
+                cog: (heading * 100.0) as u16,
+                satellites_visible: 14,
+                ..Default::default()
+            }),
+            MavMessage::HOME_POSITION(HOME_POSITION_DATA {
+                latitude: (HOME_LAT * 10_000_000.0) as i32,
+                longitude: (HOME_LON * 10_000_000.0) as i32,
+                altitude: (HOME_ALT * 1000.0) as i32,
+                ..Default::default()
+            }),
+            MavMessage::ATTITUDE(ATTITUDE_DATA {
+                time_boot_ms: started.elapsed().as_millis() as u32,
+                roll: 0.03 * (elapsed * 1.7).sin() as f32,
+                pitch: 0.02 * (elapsed * 1.1).cos() as f32,
+                yaw: heading.to_radians(),
+                ..Default::default()
+            }),
+            MavMessage::VFR_HUD(VFR_HUD_DATA {
+                airspeed: 5.2,
+                groundspeed: 5.0,
+                heading: heading as i16,
+                throttle: 42,
+                alt,
+                climb: 0.4,
+            }),
+        ];
+
+        for message in messages {
+            connection.send(&header, &message).await?;
+        }
+
+        if sequence.is_multiple_of(8) {
+            let labels = [
+                "CarteUV simulator active",
+                "GPS1 and GPS2 trails are separate",
+                "Forward targets mirror this stream",
+            ];
+            let text = labels[status_index % labels.len()];
+            status_index += 1;
+            connection
+                .send(
+                    &header,
+                    &MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+                        severity: mavlink::dialects::ardupilotmega::MavSeverity::MAV_SEVERITY_INFO,
+                        text: char_array(text),
+                    }),
+                )
+                .await?;
+        }
+
+        if sequence.is_multiple_of(10) {
+            for (index, (name, value)) in [
+                ("SYSID_THISMAV", 1.0),
+                ("WPNAV_SPEED", 500.0),
+                ("RTL_ALT", 1500.0),
+                ("BATT_CAPACITY", 5200.0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                connection
+                    .send(
+                        &header,
+                        &MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
+                            param_id: char_array(name),
+                            param_value: value,
+                            param_type:
+                                mavlink::dialects::ardupilotmega::MavParamType::MAV_PARAM_TYPE_REAL32,
+                            param_count: 4,
+                            param_index: index as u16,
+                        }),
+                    )
+                    .await?;
+            }
+        }
+    }
+}
+
+fn char_array<const N: usize>(text: &str) -> CharArray<N> {
+    let mut bytes = [0_u8; N];
+    let bytes_to_copy = text.len().min(N);
+    bytes[..bytes_to_copy].copy_from_slice(&text.as_bytes()[..bytes_to_copy]);
+    CharArray::new(bytes)
+}

@@ -30,6 +30,7 @@ pub struct TileClient {
 }
 
 impl TileClient {
+    #[must_use]
     pub fn new(events: UnboundedSender<Event>, handle: Handle) -> Self {
         let client = reqwest::Client::builder()
             .user_agent(TILE_USER_AGENT)
@@ -44,6 +45,11 @@ impl TileClient {
         }
     }
 
+    /// Queue downloads for the requested tiles.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the in-flight set lock was poisoned by another thread.
     pub fn fetch(&self, requests: Vec<TileRequest>) {
         let requests = {
             let mut in_flight = self.in_flight.lock().expect("tile in-flight lock poisoned");
