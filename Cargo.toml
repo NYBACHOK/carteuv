@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["carteuv-common", "carteuv-core", "carteuv-ui"]
+default-members = ["carteuv-ui"]
 
 [workspace.package]
 license = "MIT"
