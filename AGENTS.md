@@ -1,0 +1,167 @@
+# AGENTS.md
+
+Guidance for coding agents working on CarteUV. Read this before changing code.
+
+## Project
+
+CarteUV is a small MAVLink ground-control station with a QGroundControl-like
+feature set: UDP connection/autodetection, an OpenStreetMap/satellite map,
+vehicle and GPS trails, a MAVLink inspector, `STATUSTEXT`, parameters and
+MAVLink forwarding.
+
+This is a personal, AI-generated project tuned to one user's tastes. It is not
+a general-purpose QGC replacement and must be reviewed/tested before any
+real-world use.
+
+## Ground rules
+
+- Keep all I/O and runtime work out of `carteuv-core`. The core is a pure Crux
+  application: model, events, effects, projection and view models.
+- `carteuv-common` is the Rust shell for Crux. MAVLink, UDP scanning, tile
+  downloads, sled cache access and forwarding belong here.
+- `carteuv-ui` only dispatches core events and renders `ViewModel`.
+- Do not add tests unless the user asks. A dev simulator exists instead.
+- Run `cargo fmt` and `cargo clippy` after changes. The workspace denies
+  `clippy::pedantic`, so keep it clean.
+- The remote is not configured. Commits are allowed; do not push.
+- Write code in the style of the existing crates. Prefer explicit types and
+  small modules over clever abstractions.
+
+## Environment
+
+Development and verification use the `ubuntu26` distrobox:
+
+```bash
+distrobox enter ubuntu26 -- zsh -ic '<command>'
+```
+
+Use `zsh -ic` (interactive zsh). The bash login environment does not have the
+Rust environment configured.
+
+The development container has the native libraries needed for X11/Wayland,
+OpenSSL, Vulkan/lavapipe, Xvfb and (after setup) WebKitGTK for the webview
+feature.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `carteuv-core/src/app.rs` | Crux `App` update/view implementation |
+| `carteuv-core/src/model.rs` | model and view-model types |
+| `carteuv-core/src/events.rs` | core events (UI, link, telemetry, tiles) |
+| `carteuv-core/src/effects.rs` | shell effects/operations |
+| `carteuv-core/src/geo.rs` | Web-Mercator projection, tile layout, trails |
+| `carteuv-common/src/shell.rs` | Tokio runtime, Crux effect runner, UI subscription |
+| `carteuv-common/src/link.rs` | MAVLink transport, decode, stats, fan-out |
+| `carteuv-common/src/scan.rs` | UDP MAVLink port autodetection |
+| `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
+| `carteuv-common/examples/sim.rs` | local MAVLink simulator |
+| `carteuv-ui/assets/style.css` | application stylesheet (`include_str!` from `style.rs`) |
+| `carteuv-ui/src/viewport.rs` | native window-size hook and `MapResize` reporting |
+
+## Build and verify
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets
+cargo build -p carteuv-ui --bin carteuv
+cargo check -p carteuv-ui --no-default-features --features webview
+```
+
+`cargo run` defaults to the UI crate via `default-members`.
+
+## Runtime smoke test
+
+Start the simulator first, then the app, under Xvfb:
+
+```bash
+unset WAYLAND_DISPLAY
+export WINIT_UNIX_BACKEND=x11 WGPU_BACKEND=vulkan LIBGL_ALWAYS_SOFTWARE=1
+export RUST_LOG=carteuv=debug,warn
+
+xvfb-run -a -s "-screen 0 1440x900x24 +extension GLX +render -noreset" zsh -c '
+  env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE target/debug/examples/sim &
+  sleep 1
+  env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE target/debug/carteuv &
+  sleep 12
+  import -window $(xdotool search --name CarteUV | head -1) /tmp/carteuv.png
+'
+```
+
+Notes:
+
+- The Dioxus Native 0.8 Vello GPU renderer works with the Vulkan backend under
+  Xvfb/lavapipe. The GL backend may fail to create an adapter.
+- Unset `WAYLAND_DISPLAY`; otherwise EGL may try an inaccessible host Wayland
+  socket.
+- Winit warnings about XSETTINGS, clipboard selection owners and DRI3 are
+  normal in headless Xvfb.
+- Keyboard input in the headless test needs `xdotool windowfocus --sync <wid>`
+  before typing.
+
+Useful simulator commands:
+
+```bash
+cargo run -p carteuv-common --example sim
+cargo run
+```
+
+The simulator publishes on `udpout:127.0.0.1:14550`; the app auto-scans and
+connects.
+
+## Important implementation details
+
+### Dioxus versions
+
+`dioxus` and `dioxus-native` are pinned to `=0.8.0-alpha.4`. The alpha is used
+because native `use_window`/`use_window_event` give the UI the real window size
+for an undistorted map. Do not bump these casually; the map resize logic and
+window attributes API may change.
+
+The default feature is `native`. The `webview` feature compiles the same
+components with `dioxus/desktop`. Keep renderer-specific code behind `#[cfg]`
+and keep `carteuv-ui/src/viewport.rs` as the only window-size abstraction.
+
+### Map and tiles
+
+- The map is a single inline SVG. The view box is the actual map area size,
+  reported by `UiEvent::MapResize`.
+- Tiles are downloaded in `carteuv-common`, not by the renderer. They are
+  converted to data URLs and sent to the core as `TileData`.
+- The persistent cache uses sled. Keys are:
+  `tile/{osm|sat}/{zoom:02}/{x:07}/{y:07}`.
+  This allows prefix scans such as `tile/osm/16/` for a source/zoom zone.
+- Cache location: `dirs::cache_dir()/carteuv/tiles` (Linux:
+  `~/.cache/carteuv/tiles`). Override with `CARTEUV_TILE_CACHE`.
+- The cache stores raw image bytes; MIME is detected from magic bytes. Do not
+  add a SQL dependency unless tile metadata/history actually needs querying.
+- OSM and Esri World Imagery are public raster services. Keep concurrency
+  bounded and respect provider policies.
+
+### MAVLink
+
+- The enabled dialect is `ardupilotmega` (which includes common messages).
+- `MavHeader.system_id` is `u32`, `component_id` is `u8` in mavlink 0.21.
+- Auto-scan binds candidate UDP ports in parallel and looks for a MAVLink
+  frame; it then reconnects the real `udpin` socket.
+- The app sends a GCS heartbeat. Parameters are requested with
+  `PARAM_REQUEST_LIST`.
+- Forwarding re-encodes decoded messages with the original header to each
+  `udpout:` target. Unknown message IDs are not forwarded.
+- Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,
+  GPS2 from `GPS2_RAW`. Invalid/zero fix values are ignored.
+
+### CSS
+
+Edit `carteuv-ui/assets/style.css`, not an inline string. `style.rs` exposes it
+via `include_str!("../assets/style.css")`.
+
+## Gotchas
+
+- `carteuv-core::ViewModel` intentionally implements `PartialEq` as always
+  false so Dioxus rerenders each new shell snapshot.
+- The shell owns its own Tokio runtime; UI futures only await watch-channel
+  changes.
+- Avoid adding I/O or network calls to the core; add an effect instead.
+- The `webview` build needs WebKitGTK/JavaScriptCore development packages.
+- Keep the README honest about the project's personal, AI-generated nature.
