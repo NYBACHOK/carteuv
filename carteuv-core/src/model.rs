@@ -1,0 +1,528 @@
+//! Application state and view models for CarteUV.
+//!
+//! The core keeps all durable UI state. The shell only translates MAVLink
+//! traffic and tile bitmaps into [`events`](crate::events) and performs the
+//! effects requested by [`CarteuvApp`](crate::CarteuvApp).
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    sync::Arc,
+};
+
+/// Logical map viewport used for tile placement and vector overlays.
+///
+/// Keeping a fixed view box makes rendering independent from the actual window
+/// size. The SVG scales this box into the available map area with
+/// `preserveAspectRatio="xMidYMid slice"`.
+pub const MAP_VIEW_WIDTH: f64 = 1280.0;
+pub const MAP_VIEW_HEIGHT: f64 = 720.0;
+
+/// Size of one raster map tile in logical map pixels.
+pub const TILE_SIZE: f64 = 256.0;
+
+/// Maximum number of rendered trail vertices.
+const MAX_TRAIL_POINTS: usize = 6000;
+
+/// Number of raster tiles kept in the in-core cache.
+const TILE_CACHE_CAPACITY: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GeoPoint {
+    pub lat: f64,
+    pub lon: f64,
+    pub alt: f64,
+}
+
+impl GeoPoint {
+    #[must_use]
+    pub fn new(lat: f64, lon: f64, alt: f64) -> Self {
+        Self { lat, lon, alt }
+    }
+
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        self.lat.is_finite()
+            && self.lon.is_finite()
+            && self.lat.abs() <= 90.0
+            && self.lon.abs() <= 180.0
+    }
+
+    fn is_close_to(self, other: Self) -> bool {
+        (self.lat - other.lat).abs() < 0.000_000_1
+            && (self.lon - other.lon).abs() < 0.000_000_1
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpsSource {
+    Gps1,
+    Gps2,
+}
+
+impl GpsSource {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Gps1 => "GPS1",
+            Self::Gps2 => "GPS2",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct GpsSample {
+    pub source: GpsSource,
+    pub point: GeoPoint,
+    pub fix_type: u8,
+    pub satellites: Option<u8>,
+    pub hdop: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PositionSample {
+    pub point: GeoPoint,
+    pub heading_deg: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct VehicleInfo {
+    pub system_id: u8,
+    pub component_id: u8,
+    pub vehicle_type: String,
+    pub autopilot: String,
+    pub armed: bool,
+    pub custom_mode: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Stats {
+    pub messages_per_sec: f64,
+    pub bytes_per_sec: f64,
+    pub total_messages: u64,
+    pub total_bytes: u64,
+}
+
+impl Stats {
+    #[must_use]
+    pub fn bits_per_sec(self) -> f64 {
+        self.bytes_per_sec * 8.0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StatusText {
+    pub severity: String,
+    pub text: String,
+    pub timestamp: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParamValue {
+    pub name: String,
+    pub value: f32,
+    pub value_type: String,
+    pub index: u16,
+    pub count: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct MessageSample {
+    pub id: u32,
+    pub name: String,
+    pub system_id: u8,
+    pub component_id: u8,
+    pub fields: Arc<str>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MessageInfo {
+    pub id: u32,
+    pub name: String,
+    pub system_id: u8,
+    pub component_id: u8,
+    pub count: u64,
+    pub fields: Arc<str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum MapSource {
+    OpenStreetMap,
+    Satellite,
+}
+
+impl MapSource {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OpenStreetMap => "OSM",
+            Self::Satellite => "Satellite",
+        }
+    }
+
+    #[must_use]
+    pub fn attribution(self) -> &'static str {
+        match self {
+            Self::OpenStreetMap => "© OpenStreetMap contributors",
+            Self::Satellite => "Esri World Imagery",
+        }
+    }
+
+    #[must_use]
+    pub fn tile_url(self, zoom: u8, x: u32, y: u32) -> String {
+        match self {
+            Self::OpenStreetMap => {
+                format!("https://tile.openstreetmap.org/{zoom}/{x}/{y}.png")
+            }
+            Self::Satellite => format!(
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{y}/{x}"
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TileKey {
+    pub source: MapSource,
+    pub zoom: u8,
+    pub x: u32,
+    pub y: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct TileRequest {
+    pub key: TileKey,
+    pub url: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct TileData {
+    pub key: TileKey,
+    pub data_url: Arc<str>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScanPort {
+    pub port: u16,
+    pub url: String,
+    pub system_id: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScanResult {
+    pub ports: Vec<ScanPort>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinkPhase {
+    #[default]
+    Disconnected,
+    Scanning,
+    Connecting,
+    Connected,
+    Disconnecting,
+    Error,
+}
+
+impl LinkPhase {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Disconnected => "disconnected",
+            Self::Scanning => "scanning",
+            Self::Connecting => "connecting",
+            Self::Connected => "connected",
+            Self::Disconnecting => "disconnecting",
+            Self::Error => "error",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ConnectionModel {
+    pub input: String,
+    pub phase: LinkPhase,
+    pub url: Option<String>,
+    pub detail: String,
+    pub system_id: Option<u8>,
+    pub component_id: Option<u8>,
+    pub vehicle: Option<VehicleInfo>,
+}
+
+impl Default for ConnectionModel {
+    fn default() -> Self {
+        Self {
+            input: "udpin:0.0.0.0:14550".to_owned(),
+            phase: LinkPhase::Disconnected,
+            url: None,
+            detail: "Not connected".to_owned(),
+            system_id: None,
+            component_id: None,
+            vehicle: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MapModel {
+    pub center_lat: f64,
+    pub center_lon: f64,
+    pub zoom: u8,
+    pub source: MapSource,
+    pub follow: bool,
+    pub show_vehicle: bool,
+    pub show_gps1: bool,
+    pub show_gps2: bool,
+    pub vehicle_trail: Vec<GeoPoint>,
+    pub gps1_trail: Vec<GeoPoint>,
+    pub gps2_trail: Vec<GeoPoint>,
+    pub home: Option<GeoPoint>,
+    pub current: Option<GeoPoint>,
+    pub heading_deg: Option<f64>,
+    pub has_position: bool,
+}
+
+impl Default for MapModel {
+    fn default() -> Self {
+        Self {
+            center_lat: 20.0,
+            center_lon: 0.0,
+            zoom: 2,
+            source: MapSource::OpenStreetMap,
+            follow: true,
+            show_vehicle: true,
+            show_gps1: true,
+            show_gps2: true,
+            vehicle_trail: Vec::new(),
+            gps1_trail: Vec::new(),
+            gps2_trail: Vec::new(),
+            home: None,
+            current: None,
+            heading_deg: None,
+            has_position: false,
+        }
+    }
+}
+
+impl MapModel {
+    pub fn push_vehicle(&mut self, point: GeoPoint) {
+        push_trail_point(&mut self.vehicle_trail, point);
+    }
+
+    pub fn push_gps(&mut self, source: GpsSource, point: GeoPoint) {
+        match source {
+            GpsSource::Gps1 => push_trail_point(&mut self.gps1_trail, point),
+            GpsSource::Gps2 => push_trail_point(&mut self.gps2_trail, point),
+        }
+    }
+}
+
+fn push_trail_point(trail: &mut Vec<GeoPoint>, point: GeoPoint) {
+    if !point.is_valid() {
+        return;
+    }
+
+    if let Some(last) = trail.last() {
+        if last.is_close_to(point) {
+            return;
+        }
+    }
+
+    trail.push(point);
+
+    if trail.len() > MAX_TRAIL_POINTS {
+        let overflow = trail.len() - MAX_TRAIL_POINTS;
+        trail.drain(0..overflow);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectorModel {
+    pub messages: BTreeMap<String, MessageInfo>,
+    pub filter: String,
+    pub paused: bool,
+    pub selected: Option<String>,
+    pub cleared_messages: u64,
+}
+
+impl Default for InspectorModel {
+    fn default() -> Self {
+        Self {
+            messages: BTreeMap::new(),
+            filter: String::new(),
+            paused: false,
+            selected: None,
+            cleared_messages: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RightView {
+    Inspector,
+    Messages,
+    Params,
+}
+
+impl RightView {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Inspector => "Inspector",
+            Self::Messages => "Messages",
+            Self::Params => "Parameters",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RightPanelModel {
+    pub split: bool,
+    pub top: RightView,
+    pub bottom: RightView,
+}
+
+impl Default for RightPanelModel {
+    fn default() -> Self {
+        Self {
+            split: true,
+            top: RightView::Inspector,
+            bottom: RightView::Messages,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Model {
+    pub connection: ConnectionModel,
+    pub proxy_input: String,
+    pub proxy_targets: Vec<String>,
+    pub map: MapModel,
+    pub inspector: InspectorModel,
+    pub statustexts: Vec<StatusText>,
+    pub params: BTreeMap<String, ParamValue>,
+    pub param_filter: String,
+    pub right: RightPanelModel,
+    pub stats: Stats,
+    pub scan_results: Vec<ScanPort>,
+    pub tiles: HashMap<TileKey, Arc<str>>,
+    pub tile_order: VecDeque<TileKey>,
+    pub last_tile_request: BTreeSet<TileKey>,
+}
+
+impl Model {
+    pub fn insert_tile(&mut self, tile: TileData) {
+        if self.tiles.contains_key(&tile.key) {
+            return;
+        }
+
+        self.tiles.insert(tile.key, tile.data_url);
+        self.tile_order.push_back(tile.key);
+
+        while self.tiles.len() > TILE_CACHE_CAPACITY {
+            let Some(oldest) = self.tile_order.pop_front() else {
+                break;
+            };
+            self.tiles.remove(&oldest);
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MapTileView {
+    pub key: TileKey,
+    pub x: f64,
+    pub y: f64,
+    pub data_url: Option<Arc<str>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrailView {
+    pub points: Vec<(f64, f64)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MapView {
+    pub center_lat: f64,
+    pub center_lon: f64,
+    pub zoom: u8,
+    pub source: MapSource,
+    pub attribution: &'static str,
+    pub follow: bool,
+    pub show_vehicle: bool,
+    pub show_gps1: bool,
+    pub show_gps2: bool,
+    pub tiles: Vec<MapTileView>,
+    pub vehicle_trail: TrailView,
+    pub gps1_trail: TrailView,
+    pub gps2_trail: TrailView,
+    pub home: Option<(f64, f64)>,
+    pub current: Option<(f64, f64)>,
+    pub heading_deg: Option<f64>,
+    pub has_position: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectorView {
+    pub messages: Vec<MessageInfo>,
+    pub filter: String,
+    pub paused: bool,
+    pub selected: Option<MessageInfo>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ViewModel {
+    pub connection: ConnectionModel,
+    pub proxy_input: String,
+    pub proxy_targets: Vec<String>,
+    pub map: MapView,
+    pub inspector: InspectorView,
+    pub statustexts: Vec<StatusText>,
+    pub params: Vec<ParamValue>,
+    pub param_filter: String,
+    pub right: RightPanelModel,
+    pub stats: Stats,
+    pub scan_results: Vec<ScanPort>,
+}
+
+impl PartialEq for ViewModel {
+    fn eq(&self, _other: &Self) -> bool {
+        // The shell already sends a new view only after a core event. Let the UI
+        // rasterize the latest snapshot rather than diffing a large map model.
+        false
+    }
+}
+
+impl Default for MapView {
+    fn default() -> Self {
+        Self {
+            center_lat: 20.0,
+            center_lon: 0.0,
+            zoom: 2,
+            source: MapSource::OpenStreetMap,
+            attribution: MapSource::OpenStreetMap.attribution(),
+            follow: true,
+            show_vehicle: true,
+            show_gps1: true,
+            show_gps2: true,
+            tiles: Vec::new(),
+            vehicle_trail: TrailView { points: Vec::new() },
+            gps1_trail: TrailView { points: Vec::new() },
+            gps2_trail: TrailView { points: Vec::new() },
+            home: None,
+            current: None,
+            heading_deg: None,
+            has_position: false,
+        }
+    }
+}
+
+impl Default for InspectorView {
+    fn default() -> Self {
+        Self {
+            messages: Vec::new(),
+            filter: String::new(),
+            paused: false,
+            selected: None,
+        }
+    }
+}

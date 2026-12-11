@@ -1,0 +1,448 @@
+//! Crux application implementation.
+
+use std::collections::BTreeSet;
+
+use crux_core::{Command, render::render};
+
+use crate::{
+    effects::{
+        ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation, RequestParamsOperation,
+        ScanPortsOperation, SetForwardingOperation,
+    },
+    events::{Event, LinkEvent, UiEvent},
+    geo::{
+        all_view_points, build_map_view, clamp_zoom, fit_view, missing_tile_requests, pan_center,
+    },
+    model::{
+        GeoPoint, GpsSample, GpsSource, InspectorView, LinkPhase, MapSource, MessageInfo, Model,
+        Stats, ViewModel,
+    },
+};
+
+const MAX_STATUSTEXTS: usize = 500;
+const FIRST_FIX_ZOOM: u8 = 16;
+
+#[derive(Debug, Default)]
+pub struct CarteuvApp;
+
+impl crux_core::App for CarteuvApp {
+    type Event = Event;
+    type Model = Model;
+    type ViewModel = ViewModel;
+    type Effect = Effect;
+
+    fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
+        let mut commands: Vec<Command<Effect, Event>> = Vec::new();
+        let mut tiles_changed = false;
+
+        match event {
+            Event::Init => {
+                model.connection.phase = LinkPhase::Scanning;
+                model.connection.detail = "Looking for a MAVLink stream…".to_owned();
+                commands.push(scan_command());
+                tiles_changed = true;
+            }
+            Event::Ui(ui) => match ui {
+                UiEvent::ConnectionInputChanged(value) => {
+                    model.connection.input = value;
+                }
+                UiEvent::ConnectToggle => {
+                    match model.connection.phase {
+                        LinkPhase::Connected | LinkPhase::Connecting => {
+                            model.connection.phase = LinkPhase::Disconnecting;
+                            model.connection.detail = "Disconnecting…".to_owned();
+                            let command: Command<Effect, Event> =
+                                Command::notify_shell(DisconnectOperation).into();
+                            commands.push(command);
+                        }
+                        LinkPhase::Disconnected | LinkPhase::Error | LinkPhase::Scanning => {
+                            let url = model.connection.input.trim().to_owned();
+                            if url.is_empty() {
+                                model.connection.phase = LinkPhase::Error;
+                                model.connection.detail = "Enter a MAVLink address first".to_owned();
+                            } else {
+                                model.connection.phase = LinkPhase::Connecting;
+                                model.connection.detail = format!("Connecting to {url}…");
+                                let command: Command<Effect, Event> =
+                                    Command::notify_shell(ConnectOperation { url }).into();
+                                commands.push(command);
+                            }
+                        }
+                        LinkPhase::Disconnecting => {}
+                    }
+                }
+                UiEvent::ScanClicked => {
+                    model.connection.phase = LinkPhase::Scanning;
+                    model.connection.detail = "Scanning UDP ports…".to_owned();
+                    commands.push(scan_command());
+                }
+
+                UiEvent::MapZoomIn => {
+                    model.map.zoom = clamp_zoom(model.map.zoom.saturating_add(1));
+                    tiles_changed = true;
+                }
+                UiEvent::MapZoomOut => {
+                    model.map.zoom = clamp_zoom(model.map.zoom.saturating_sub(1));
+                    tiles_changed = true;
+                }
+                UiEvent::MapFollowToggle => {
+                    model.map.follow = !model.map.follow;
+                    if model.map.follow {
+                        if let Some(current) = model.map.current {
+                            model.map.center_lat = current.lat;
+                            model.map.center_lon = current.lon;
+                            tiles_changed = true;
+                        }
+                    }
+                }
+                UiEvent::MapFit => {
+                    let points = all_view_points(&model.map);
+                    if let Some((lat, lon, zoom)) = fit_view(points) {
+                        model.map.center_lat = lat;
+                        model.map.center_lon = lon;
+                        model.map.zoom = zoom;
+                        model.map.follow = false;
+                        tiles_changed = true;
+                    }
+                }
+                UiEvent::MapPan { dx, dy } => {
+                    let (lat, lon) = pan_center(
+                        model.map.center_lat,
+                        model.map.center_lon,
+                        model.map.zoom,
+                        dx,
+                        dy,
+                    );
+                    model.map.center_lat = lat;
+                    model.map.center_lon = lon;
+                    model.map.follow = false;
+                    tiles_changed = true;
+                }
+                UiEvent::MapSourceToggle => {
+                    model.map.source = match model.map.source {
+                        MapSource::OpenStreetMap => MapSource::Satellite,
+                        MapSource::Satellite => MapSource::OpenStreetMap,
+                    };
+                    tiles_changed = true;
+                }
+                UiEvent::MapSource(source) => {
+                    model.map.source = source;
+                    tiles_changed = true;
+                }
+                UiEvent::ToggleVehicleTrail => {
+                    model.map.show_vehicle = !model.map.show_vehicle;
+                }
+                UiEvent::ToggleGps1Trail => {
+                    model.map.show_gps1 = !model.map.show_gps1;
+                }
+                UiEvent::ToggleGps2Trail => {
+                    model.map.show_gps2 = !model.map.show_gps2;
+                }
+
+                UiEvent::ProxyInputChanged(value) => {
+                    model.proxy_input = value;
+                }
+                UiEvent::ProxyAdd => {
+                    let target = model.proxy_input.trim().to_owned();
+                    if !target.is_empty() && !model.proxy_targets.contains(&target) {
+                        model.proxy_targets.push(target);
+                        model.proxy_input.clear();
+                        commands.push(forwarding_command(model));
+                    }
+                }
+                UiEvent::ProxyRemove(target) => {
+                    model.proxy_targets.retain(|item| item != &target);
+                    commands.push(forwarding_command(model));
+                }
+
+                UiEvent::InspectorFilterChanged(value) => {
+                    model.inspector.filter = value;
+                }
+                UiEvent::InspectorPauseToggle => {
+                    model.inspector.paused = !model.inspector.paused;
+                }
+                UiEvent::InspectorClear => {
+                    model.inspector.messages.clear();
+                    model.inspector.selected = None;
+                }
+                UiEvent::InspectorSelect(name) => {
+                    model.inspector.selected = Some(name);
+                }
+
+                UiEvent::RequestParams => {
+                    let command: Command<Effect, Event> =
+                        Command::notify_shell(RequestParamsOperation).into();
+                    commands.push(command);
+                }
+                UiEvent::ParamFilterChanged(value) => {
+                    model.param_filter = value;
+                }
+
+                UiEvent::RightSelectTop(view) => {
+                    model.right.top = view;
+                }
+                UiEvent::RightSelectBottom(view) => {
+                    model.right.bottom = view;
+                }
+                UiEvent::RightToggleSplit => {
+                    model.right.split = !model.right.split;
+                }
+            },
+            Event::Link(link) => match link {
+                LinkEvent::Connecting { url } => {
+                    model.connection.phase = LinkPhase::Connecting;
+                    model.connection.url = Some(url.clone());
+                    model.connection.detail = format!("Connecting to {url}…");
+                }
+                LinkEvent::Connected {
+                    url,
+                    system_id,
+                    component_id,
+                } => {
+                    model.connection.phase = LinkPhase::Connected;
+                    model.connection.url = Some(url.clone());
+                    model.connection.system_id = Some(system_id);
+                    model.connection.component_id = Some(component_id);
+                    model.connection.detail = format!("Connected to {url}");
+                    model.stats = Stats::default();
+                    let command: Command<Effect, Event> =
+                        Command::notify_shell(RequestParamsOperation).into();
+                    commands.push(command);
+                }
+                LinkEvent::Disconnected => {
+                    model.connection.phase = LinkPhase::Disconnected;
+                    model.connection.detail = "Disconnected".to_owned();
+                    model.connection.system_id = None;
+                    model.connection.component_id = None;
+                    model.stats = Stats::default();
+                }
+                LinkEvent::Error(error) => {
+                    model.connection.phase = LinkPhase::Error;
+                    model.connection.detail = error;
+                    model.stats = Stats::default();
+                }
+            },
+            Event::Gps(sample) => {
+                if gps_has_fix(&sample) {
+                    if sample.source == GpsSource::Gps1 && model.map.current.is_none() {
+                        set_current(model, sample.point, None, &mut tiles_changed);
+                    }
+                    model.map.push_gps(sample.source, sample.point);
+                }
+            }
+            Event::Position(sample) => {
+                if sample.point.is_valid() {
+                    model.map.push_vehicle(sample.point);
+                    set_current(model, sample.point, sample.heading_deg, &mut tiles_changed);
+                }
+            }
+            Event::Home(point) => {
+                if point.is_valid() {
+                    model.map.home = Some(point);
+                }
+            }
+            Event::Message(sample) => {
+                if !model.inspector.paused {
+                    let entry = model
+                        .inspector
+                        .messages
+                        .entry(sample.name.clone())
+                        .or_insert_with(|| MessageInfo {
+                            id: sample.id,
+                            name: sample.name.clone(),
+                            system_id: sample.system_id,
+                            component_id: sample.component_id,
+                            count: 0,
+                            fields: sample.fields.clone(),
+                        });
+
+                    entry.id = sample.id;
+                    entry.system_id = sample.system_id;
+                    entry.component_id = sample.component_id;
+                    entry.fields = sample.fields;
+                    entry.count = entry.count.saturating_add(1);
+                }
+            }
+            Event::StatusText(status) => {
+                model.statustexts.insert(0, status);
+                model.statustexts.truncate(MAX_STATUSTEXTS);
+            }
+            Event::Param(param) => {
+                model.params.insert(param.name.clone(), param);
+            }
+            Event::Heartbeat(info) => {
+                model.connection.system_id = Some(info.system_id);
+                model.connection.component_id = Some(info.component_id);
+                model.connection.vehicle = Some(info);
+            }
+            Event::Stats(stats) => {
+                model.stats = stats;
+            }
+            Event::TilesLoaded(tiles) => {
+                for tile in tiles {
+                    model.insert_tile(tile);
+                }
+            }
+            Event::ScanFinished(result) => {
+                model.connection.phase = LinkPhase::Disconnected;
+                model.scan_results = result.ports.clone();
+
+                if let Some(port) = result.ports.first() {
+                    model.connection.input = port.url.clone();
+                    model.connection.phase = LinkPhase::Connecting;
+                    model.connection.detail = format!(
+                        "Found MAVLink on UDP {}{}",
+                        port.port,
+                        port.system_id
+                            .map(|id| format!(" (system {id})"))
+                            .unwrap_or_default()
+                    );
+                    let command: Command<Effect, Event> =
+                        Command::notify_shell(ConnectOperation {
+                            url: port.url.clone(),
+                        })
+                        .into();
+                    commands.push(command);
+                } else {
+                    model.connection.detail =
+                        "No MAVLink stream found — enter an address manually".to_owned();
+                }
+            }
+        }
+
+        commands.push(render());
+
+        if tiles_changed {
+            commands.push(tile_command(model));
+        }
+
+        Command::all(commands)
+    }
+
+    fn view(&self, model: &Model) -> Self::ViewModel {
+        let mut map = build_map_view(&model.map);
+        for tile in &mut map.tiles {
+            tile.data_url = model.tiles.get(&tile.key).cloned();
+        }
+
+        let filter = model.inspector.filter.to_lowercase();
+        let messages = model
+            .inspector
+            .messages
+            .values()
+            .filter(|message| {
+                filter.is_empty()
+                    || message.name.to_lowercase().contains(&filter)
+                    || message.id.to_string().contains(&filter)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+
+        let selected = model
+            .inspector
+            .selected
+            .as_ref()
+            .and_then(|name| model.inspector.messages.get(name))
+            .cloned();
+
+        let param_filter = model.param_filter.to_lowercase();
+        let params = model
+            .params
+            .values()
+            .filter(|param| {
+                param_filter.is_empty() || param.name.to_lowercase().contains(&param_filter)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+
+        ViewModel {
+            connection: model.connection.clone(),
+            proxy_input: model.proxy_input.clone(),
+            proxy_targets: model.proxy_targets.clone(),
+            map,
+            inspector: InspectorView {
+                messages,
+                filter: model.inspector.filter.clone(),
+                paused: model.inspector.paused,
+                selected,
+            },
+            statustexts: model.statustexts.clone(),
+            params,
+            param_filter: model.param_filter.clone(),
+            right: model.right.clone(),
+            stats: model.stats,
+            scan_results: model.scan_results.clone(),
+        }
+    }
+}
+
+fn scan_command() -> Command<Effect, Event> {
+    let command: Command<Effect, Event> =
+        Command::<Effect, Event>::request_from_shell(ScanPortsOperation)
+            .then_send(Event::ScanFinished)
+            .into();
+    command
+}
+
+fn forwarding_command(model: &Model) -> Command<Effect, Event> {
+    let command: Command<Effect, Event> = Command::notify_shell(SetForwardingOperation {
+        targets: model.proxy_targets.clone(),
+    })
+    .into();
+    command
+}
+
+fn tile_command(model: &mut Model) -> Command<Effect, Event> {
+    let requests = missing_tile_requests(&model.map);
+    let visible_keys = requests.iter().map(|request| request.key).collect::<BTreeSet<_>>();
+
+    if visible_keys == model.last_tile_request {
+        return Command::done();
+    }
+
+    model.last_tile_request = visible_keys;
+
+    let missing = requests
+        .into_iter()
+        .filter(|request| !model.tiles.contains_key(&request.key))
+        .collect::<Vec<_>>();
+
+    if missing.is_empty() {
+        return Command::done();
+    }
+
+    Command::notify_shell(FetchTilesOperation { tiles: missing }).into()
+}
+
+fn gps_has_fix(sample: &GpsSample) -> bool {
+    sample.fix_type >= 2 && sample.point.is_valid() && (sample.point.lat != 0.0 || sample.point.lon != 0.0)
+}
+
+fn set_current(
+    model: &mut Model,
+    point: GeoPoint,
+    heading_deg: Option<f64>,
+    tiles_changed: &mut bool,
+) {
+    if heading_deg.is_some() {
+        model.map.heading_deg = heading_deg;
+    }
+
+    let first_fix = !model.map.has_position;
+    model.map.has_position = true;
+    model.map.current = Some(point);
+
+    if first_fix {
+        model.map.zoom = FIRST_FIX_ZOOM;
+        model.map.center_lat = point.lat;
+        model.map.center_lon = point.lon;
+        model.map.follow = true;
+        *tiles_changed = true;
+    } else if model.map.follow {
+        model.map.center_lat = point.lat;
+        model.map.center_lon = point.lon;
+        *tiles_changed = true;
+    }
+}
+
+

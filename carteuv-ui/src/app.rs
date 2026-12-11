@@ -1,0 +1,202 @@
+use std::sync::Arc;
+
+use carteuv_common::Shell;
+use carteuv_core::{Event, LinkPhase, UiEvent, ViewModel};
+use dioxus::prelude::*;
+
+use crate::{
+    map::MapPanel,
+    panels::RightPanel,
+    style::APP_CSS,
+    util::{bitrate, message_rate, phase_class},
+};
+
+#[component]
+pub fn Carteuv() -> Element {
+    let shell = use_hook(Shell::new);
+    provide_context(shell.clone());
+
+    let view = use_signal(|| Arc::new(shell.current_view()));
+
+    use_hook(|| {
+        let mut receiver = shell.subscribe();
+        let mut view = view;
+
+        spawn(async move {
+            while receiver.changed().await.is_ok() {
+                view.set(Arc::new(receiver.borrow_and_update().clone()));
+            }
+        });
+    });
+
+    let vm = view();
+
+    rsx! {
+        style { {APP_CSS} }
+        div { class: "app",
+            TopBar { vm: vm.clone() }
+            div { class: "workspace",
+                LeftBar {}
+                MapPanel { vm: vm.clone() }
+                RightPanel { vm }
+            }
+        }
+    }
+}
+
+#[component]
+fn TopBar(vm: Arc<ViewModel>) -> Element {
+    let shell = use_context::<Shell>();
+    let phase = vm.connection.phase;
+    let link_active = matches!(
+        phase,
+        LinkPhase::Connected | LinkPhase::Connecting | LinkPhase::Disconnecting
+    );
+    let connect_label = if link_active { "Disconnect" } else { "Connect" };
+    let dot_class = format!("dot {}", phase_class(phase));
+    let rate = message_rate(vm.stats);
+    let bitrate = bitrate(vm.stats);
+    let tiles_ready = vm
+        .map
+        .tiles
+        .iter()
+        .filter(|tile| tile.data_url.is_some())
+        .count();
+    let tiles_total = vm.map.tiles.len();
+    let vehicle = vm
+        .connection
+        .vehicle
+        .as_ref()
+        .map(|vehicle| {
+            format!(
+                "{} / {}{}",
+                vehicle.vehicle_type,
+                vehicle.autopilot,
+                if vehicle.armed { " / ARMED" } else { "" }
+            )
+        })
+        .unwrap_or_default();
+    let detail = vm.connection.detail.clone();
+    let connection = vm.connection.input.clone();
+    let proxy_input = vm.proxy_input.clone();
+
+    rsx! {
+        header { class: "topbar",
+            div { class: "topbar-row",
+                div { class: "brand",
+                    span { class: "brand-title", "CARTEUV" }
+                    span { class: "brand-sub", "MAVLINK GCS" }
+                }
+
+                input {
+                    class: "input connection",
+                    r#type: "text",
+                    value: "{connection}",
+                    spellcheck: "false",
+                    oninput: {
+                        let shell = shell.clone();
+                        move |event| {
+                            shell.dispatch(Event::Ui(UiEvent::ConnectionInputChanged(event.value())));
+                        }
+                    }
+                }
+
+                button {
+                    class: if link_active { "button danger" } else { "button primary" },
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ConnectToggle))
+                    },
+                    "{connect_label}"
+                }
+
+                button {
+                    class: "button",
+                    title: "Scan UDP ports for a MAVLink stream and connect automatically",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ScanClicked))
+                    },
+                    "Scan"
+                }
+
+                div { class: "status", title: "{detail}",
+                    span { class: "{dot_class}" }
+                    span { "{phase.label()}" }
+                    if let Some(url) = &vm.connection.url {
+                        span { class: "count", " {url}" }
+                    }
+                }
+
+                if !vehicle.is_empty() {
+                    span { class: "count", "{vehicle}" }
+                }
+
+                div { class: "spacer" }
+
+                div { class: "metrics",
+                    span { "rate " span { class: "metric-value", "{rate}" } }
+                    span { "link " span { class: "metric-value", "{bitrate}" } }
+                    span { "tiles " span { class: "metric-value", "{tiles_ready}/{tiles_total}" } }
+                }
+            }
+
+            div { class: "topbar-row secondary",
+                span { class: "count", "FORWARD" }
+                input {
+                    class: "input proxy",
+                    r#type: "text",
+                    value: "{proxy_input}",
+                    placeholder: "udpout:127.0.0.1:14551",
+                    spellcheck: "false",
+                    oninput: {
+                        let shell = shell.clone();
+                        move |event| {
+                            shell.dispatch(Event::Ui(UiEvent::ProxyInputChanged(event.value())));
+                        }
+                    }
+                }
+                button {
+                    class: "button compact",
+                    title: "Fan out every received MAVLink message to this endpoint",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ProxyAdd))
+                    },
+                    "Add"
+                }
+                for target in vm.proxy_targets.iter() {
+                    div { class: "chip", key: "{target}",
+                        span { "{target}" }
+                        button {
+                            title: "Remove forward target",
+                            onclick: {
+                                let shell = shell.clone();
+                                let target = target.clone();
+                                move |_| shell.dispatch(Event::Ui(UiEvent::ProxyRemove(target.clone())))
+                            },
+                            "x"
+                        }
+                    }
+                }
+                div { class: "spacer" }
+                span { class: "count",
+                    "rx {vm.stats.total_messages} msgs / {crate::util::bytes(vm.stats.total_bytes)}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn LeftBar() -> Element {
+    rsx! {
+        aside { class: "bar",
+            div { class: "bar-group",
+                button { class: "bar-btn active", title: "Map", "MAP" }
+            }
+            div { class: "spacer" }
+            span { class: "count", style: "font-size:8px;color:#334155;", "LEFT" }
+        }
+    }
+}

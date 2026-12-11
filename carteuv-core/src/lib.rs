@@ -1,0 +1,16 @@
+//! Shared application core for CarteUV.
+//!
+//! The whole application state machine is implemented as a Crux app. Shells
+//! (currently the Rust shell in `carteuv-common`) feed events in and execute
+//! the requested effects. The UI crate renders the resulting view model.
+
+pub mod app;
+pub mod effects;
+pub mod events;
+pub mod geo;
+pub mod model;
+
+pub use app::CarteuvApp;
+pub use effects::Effect;
+pub use events::{Event, LinkEvent, UiEvent};
+pub use model::*;

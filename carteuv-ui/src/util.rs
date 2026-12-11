@@ -1,0 +1,81 @@
+use carteuv_core::{LinkPhase, Stats};
+
+#[must_use]
+pub fn message_rate(stats: Stats) -> String {
+    format!("{:.0} msg/s", stats.messages_per_sec)
+}
+
+#[must_use]
+pub fn bitrate(stats: Stats) -> String {
+    let bits = stats.bits_per_sec();
+
+    if bits >= 1_000_000.0 {
+        format!("{:.1} Mbit/s", bits / 1_000_000.0)
+    } else if bits >= 1_000.0 {
+        format!("{:.1} kbit/s", bits / 1_000.0)
+    } else {
+        format!("{bits:.0} bit/s")
+    }
+}
+
+#[must_use]
+pub fn phase_class(phase: LinkPhase) -> &'static str {
+    match phase {
+        LinkPhase::Connected => "connected",
+        LinkPhase::Error => "error",
+        LinkPhase::Scanning => "scanning",
+        LinkPhase::Connecting => "connecting",
+        LinkPhase::Disconnecting => "disconnecting",
+        LinkPhase::Disconnected => "",
+    }
+}
+
+#[must_use]
+pub fn severity_class(severity: &str) -> String {
+    format!("sev-{}", severity.to_ascii_uppercase())
+}
+
+#[must_use]
+pub fn format_value(value: f32) -> String {
+    if value.fract() == 0.0 && value.abs() < 1_000_000.0 {
+        format!("{value:.0}")
+    } else {
+        let mut text = format!("{value:.4}");
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+        text
+    }
+}
+
+#[must_use]
+pub fn trail_points(points: &[(f64, f64)]) -> String {
+    let mut text = String::with_capacity(points.len() * 12);
+
+    for (x, y) in points {
+        if !x.is_finite() || !y.is_finite() {
+            continue;
+        }
+        text.push_str(&format!("{x:.1},{y:.1} "));
+    }
+
+    text
+}
+
+#[must_use]
+pub fn bytes(value: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+
+    let value = value as f64;
+    if value >= MIB {
+        format!("{:.1} MiB", value / MIB)
+    } else if value >= KIB {
+        format!("{:.1} KiB", value / KIB)
+    } else {
+        format!("{value:.0} B")
+    }
+}

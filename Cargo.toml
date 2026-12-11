@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["carteuv-common", "carteuv-core", "carteuv-ui"]
+
+[workspace.package]
+license = "MIT"
+edition = "2024"
+
+[workspace.dependencies]
+# core architecture
+crux_core = "0.20"
+
+# async / io
+anyhow = "1.0"
+base64 = "0.22"
+chrono = "0.4"
+futures = "0.3"
+mavlink = { version = "0.21", default-features = false, features = [
+    "std",
+    "transport-udp",
+    "dialect-ardupilotmega",
+    "tokio",
+] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tokio = { version = "1.54", default-features = false }
+
+# ui
+dioxus = { version = "=0.7.3", default-features = false, features = [
+    "asset",
+    "document",
+    "hooks",
+    "html",
+    "launch",
+    "logger",
+    "macro",
+    "signals",
+] }
+dioxus-native = { version = "=0.7.3", default-features = false, features = [
+    "hot-reload",
+    "html",
+    "net",
+    "svg",
+    "system-fonts",
+] }
+
+# logging
+tracing = { version = "0.1", features = [] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# local
+carteuv-common.path = "carteuv-common"
+carteuv-core.path = "carteuv-core"
+
+[workspace.lints.rust]
+rust_2018_idioms =  { level = "deny", priority = 2 }
+# missing_docs = "deny"
+missing_debug_implementations = "allow"
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unused_async = "deny"
+pedantic  = { level = "deny", priority = 1 }
+unwrap_used = "warn"

@@ -1,0 +1,27 @@
+[package]
+name = "carteuv-common"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+carteuv-core.workspace = true
+crux_core.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+chrono.workspace = true
+futures.workspace = true
+mavlink.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = [
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "time",
+    "sync",
+] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

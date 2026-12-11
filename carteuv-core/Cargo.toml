@@ -1,0 +1,11 @@
+[package]
+name = "carteuv-core"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+crux_core.workspace = true
+
+[lints]
+workspace = true

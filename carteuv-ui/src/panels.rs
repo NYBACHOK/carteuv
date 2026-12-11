@@ -1,0 +1,265 @@
+use std::sync::Arc;
+
+use carteuv_common::Shell;
+use carteuv_core::{Event, LinkPhase, RightView, UiEvent, ViewModel};
+use dioxus::prelude::*;
+
+use crate::util::{format_value, severity_class};
+
+#[component]
+pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
+    let shell = use_context::<Shell>();
+    let right = &vm.right;
+    let split = right.split;
+    let top = right.top;
+    let bottom = right.bottom;
+    let split_label = if split { "ONE" } else { "SPLIT" };
+    let split_title = if split {
+        "Collapse to a single pane"
+    } else {
+        "Split between two views"
+    };
+
+    rsx! {
+        aside { class: "right-panel",
+            div { class: "right-content",
+                if split {
+                    div { class: "pane split-top",
+                        {pane(top, &vm, &shell)}
+                    }
+                    div { class: "pane split-bottom",
+                        {pane(bottom, &vm, &shell)}
+                    }
+                } else {
+                    div { class: "pane single",
+                        {pane(top, &vm, &shell)}
+                    }
+                }
+            }
+
+            div { class: "bar right",
+                div { class: "bar-group",
+                    {view_button("INS", RightView::Inspector, top, true, &shell)}
+                    {view_button("MSG", RightView::Messages, top, true, &shell)}
+                    {view_button("PAR", RightView::Params, top, true, &shell)}
+                }
+
+                div { class: "bar-group",
+                    {view_button("INS", RightView::Inspector, bottom, false, &shell)}
+                    {view_button("MSG", RightView::Messages, bottom, false, &shell)}
+                    {view_button("PAR", RightView::Params, bottom, false, &shell)}
+                    div { class: "bar-divider" }
+                    button {
+                        class: "bar-btn split",
+                        title: "{split_title}",
+                        onclick: {
+                            let shell = shell.clone();
+                            move |_| shell.dispatch(Event::Ui(UiEvent::RightToggleSplit))
+                        },
+                        "{split_label}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn view_button(
+    label: &'static str,
+    view: RightView,
+    active_view: RightView,
+    top: bool,
+    shell: &Shell,
+) -> Element {
+    let shell = shell.clone();
+    let active = view == active_view;
+    let event = if top {
+        UiEvent::RightSelectTop(view)
+    } else {
+        UiEvent::RightSelectBottom(view)
+    };
+    let title = if top {
+        format!("Top pane: {}", view.label())
+    } else {
+        format!("Bottom pane: {}", view.label())
+    };
+
+    rsx! {
+        button {
+            class: if active { "bar-btn active" } else { "bar-btn" },
+            title: "{title}",
+            onclick: move |_| shell.dispatch(Event::Ui(event.clone())),
+            "{label}"
+        }
+    }
+}
+
+fn pane(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
+    rsx! {
+        div { class: "pane-header",
+            span { class: "pane-title", "{view.label()}" }
+            {pane_controls(view, vm, shell)}
+        }
+        div { class: "pane-body",
+            {pane_body(view, vm, shell)}
+        }
+    }
+}
+
+fn pane_controls(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
+    match view {
+        RightView::Inspector => {
+            let shell_input = shell.clone();
+            let shell_pause = shell.clone();
+            let shell_clear = shell.clone();
+            let paused = vm.inspector.paused;
+            let filter = vm.inspector.filter.clone();
+
+            rsx! {
+                input {
+                    class: "input filter",
+                    r#type: "text",
+                    value: "{filter}",
+                    placeholder: "filter",
+                    oninput: move |event| {
+                        shell_input.dispatch(Event::Ui(UiEvent::InspectorFilterChanged(event.value())));
+                    }
+                }
+                button {
+                    class: if paused { "button compact active" } else { "button compact" },
+                    onclick: move |_| shell_pause.dispatch(Event::Ui(UiEvent::InspectorPauseToggle)),
+                    if paused { "Resume" } else { "Pause" }
+                }
+                button {
+                    class: "button compact",
+                    onclick: move |_| shell_clear.dispatch(Event::Ui(UiEvent::InspectorClear)),
+                    "Clear"
+                }
+                span { class: "count", "{vm.inspector.messages.len()} types" }
+            }
+        }
+        RightView::Messages => {
+            rsx! {
+                span { class: "count", "{vm.statustexts.len()} messages" }
+                if let LinkPhase::Connected = vm.connection.phase {
+                    span { class: "count", "live" }
+                }
+            }
+        }
+        RightView::Params => {
+            let shell_filter = shell.clone();
+            let shell_request = shell.clone();
+            let filter = vm.param_filter.clone();
+
+            rsx! {
+                input {
+                    class: "input filter",
+                    r#type: "text",
+                    value: "{filter}",
+                    placeholder: "filter parameters",
+                    oninput: move |event| {
+                        shell_filter.dispatch(Event::Ui(UiEvent::ParamFilterChanged(event.value())));
+                    }
+                }
+                button {
+                    class: "button compact",
+                    onclick: move |_| shell_request.dispatch(Event::Ui(UiEvent::RequestParams)),
+                    "Request"
+                }
+                span { class: "count", "{vm.params.len()} params" }
+            }
+        }
+    }
+}
+
+fn pane_body(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
+    match view {
+        RightView::Inspector => inspector_body(vm, shell),
+        RightView::Messages => messages_body(vm),
+        RightView::Params => params_body(vm),
+    }
+}
+
+fn inspector_body(vm: &ViewModel, shell: &Shell) -> Element {
+    let selected_name = vm
+        .inspector
+        .selected
+        .as_ref()
+        .map(|message| message.name.clone());
+
+    rsx! {
+        div { class: "inspector",
+            div { class: "inspector-list",
+                if vm.inspector.messages.is_empty() {
+                    div { class: "empty",
+                        if vm.inspector.paused {
+                            "Inspector is paused"
+                        } else {
+                            "Waiting for MAVLink messages"
+                        }
+                    }
+                }
+                for message in vm.inspector.messages.iter() {
+                    div {
+                        key: "{message.name}",
+                        class: if selected_name.as_deref() == Some(message.name.as_str()) { "msg-row active" } else { "msg-row" },
+                        onclick: {
+                            let shell = shell.clone();
+                            let name = message.name.clone();
+                            move |_| shell.dispatch(Event::Ui(UiEvent::InspectorSelect(name.clone())))
+                        },
+                        span { class: "msg-name", "{message.name}" }
+                        span { class: "msg-meta", "#{message.id} ×{message.count}" }
+                    }
+                }
+            }
+
+            div { class: "inspector-detail",
+                if let Some(selected) = &vm.inspector.selected {
+                    div { class: "detail-title", "{selected.name}  #{selected.id}" }
+                    div { class: "detail-meta",
+                        "sys {selected.system_id} · comp {selected.component_id} · {selected.count} received"
+                    }
+                    pre { class: "fields", "{selected.fields}" }
+                } else {
+                    div { class: "empty", "Select a message type to inspect its latest values" }
+                }
+            }
+        }
+    }
+}
+
+fn messages_body(vm: &ViewModel) -> Element {
+    rsx! {
+        if vm.statustexts.is_empty() {
+            div { class: "empty", "No STATUSTEXT messages yet" }
+        }
+        for (index, status) in vm.statustexts.iter().enumerate() {
+            div { class: "text-row", key: "{index}",
+                span { class: "text-time", "{status.timestamp}" }
+                span { class: severity_class(&status.severity), "{status.severity}" }
+                span { "{status.text}" }
+            }
+        }
+    }
+}
+
+fn params_body(vm: &ViewModel) -> Element {
+    rsx! {
+        if vm.params.is_empty() {
+            div { class: "empty",
+                "No parameters loaded. Press Request, or connect to request PARAM_LIST automatically."
+            }
+        }
+        for param in vm.params.iter() {
+            div { class: "list-row", key: "{param.name}",
+                span { "{param.name}" }
+                span {
+                    span { class: "value", "{format_value(param.value)}" }
+                    span { class: "muted", "  {param.value_type}" }
+                }
+            }
+        }
+    }
+}
+

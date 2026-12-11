@@ -1,0 +1,86 @@
+//! Events accepted by the Crux core.
+//!
+//! The shell translates everything that happens outside the core into these
+//! values. Keeping the MAVLink crate out of the core keeps the application
+//! logic testable and independent from the transport.
+
+use crate::model::{
+    GpsSample, MapSource, MessageSample, ParamValue, PositionSample, RightView, ScanResult, Stats,
+    StatusText, TileData, VehicleInfo,
+};
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// Sent once when the shell has started.
+    Init,
+    /// Local UI interaction.
+    Ui(UiEvent),
+    /// Transport lifecycle update.
+    Link(LinkEvent),
+    /// A decoded GPS receiver sample.
+    Gps(GpsSample),
+    /// A decoded global position sample.
+    Position(PositionSample),
+    /// Home position reported by the vehicle.
+    Home(crate::model::GeoPoint),
+    /// A MAVLink message for the inspector.
+    Message(MessageSample),
+    /// A text message from the vehicle.
+    StatusText(StatusText),
+    /// A parameter value.
+    Param(ParamValue),
+    /// Vehicle heartbeat information.
+    Heartbeat(VehicleInfo),
+    /// Updated transport statistics.
+    Stats(Stats),
+    /// One or more raster map tiles finished downloading.
+    TilesLoaded(Vec<TileData>),
+    /// UDP MAVLink autodetection finished.
+    ScanFinished(ScanResult),
+}
+
+#[derive(Debug, Clone)]
+pub enum LinkEvent {
+    Connecting { url: String },
+    Connected {
+        url: String,
+        system_id: u8,
+        component_id: u8,
+    },
+    Disconnected,
+    Error(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum UiEvent {
+    ConnectionInputChanged(String),
+    ConnectToggle,
+    ScanClicked,
+
+    MapZoomIn,
+    MapZoomOut,
+    MapFollowToggle,
+    MapFit,
+    MapPan { dx: f64, dy: f64 },
+    MapSourceToggle,
+    MapSource(MapSource),
+    ToggleVehicleTrail,
+    ToggleGps1Trail,
+    ToggleGps2Trail,
+
+    ProxyInputChanged(String),
+    ProxyAdd,
+    ProxyRemove(String),
+
+    InspectorFilterChanged(String),
+    InspectorPauseToggle,
+    InspectorClear,
+    InspectorSelect(String),
+
+    RequestParams,
+    ParamFilterChanged(String),
+
+    RightSelectTop(RightView),
+    RightSelectBottom(RightView),
+    RightToggleSplit,
+}
