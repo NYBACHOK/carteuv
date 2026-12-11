@@ -23,7 +23,7 @@ real-world use.
 - Do not add tests unless the user asks. A dev simulator exists instead.
 - Run `cargo fmt` and `cargo clippy` after changes. The workspace denies
   `clippy::pedantic`, so keep it clean.
-- The remote is not configured. Commits are allowed; do not push.
+- Commits are allowed; do not push.
 - Write code in the style of the existing crates. Prefer explicit types and
   small modules over clever abstractions.
 
