@@ -1,6 +1,6 @@
 //! Web-Mercator map projection and map view construction.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{
     GeoPoint, MapModel, MapTileView, MapView, MissionItemView, TILE_SIZE, TileKey, TileRequest,
@@ -11,6 +11,7 @@ const MAX_LATITUDE: f64 = 85.051_128_78;
 const MIN_ZOOM: u8 = 1;
 const MAX_ZOOM: u8 = 19;
 const TRAIL_RENDER_POINTS: usize = 3000;
+const MISSION_RENDER_POINTS: usize = 3000;
 
 #[derive(Debug, Clone)]
 pub struct MapTileLayout {
@@ -246,18 +247,7 @@ pub fn build_map_view(map: &MapModel) -> MapView {
         vehicle_trail: project_trail(&map.vehicle_trail, project_point),
         gps1_trail: project_trail(&map.gps1_trail, project_point),
         gps2_trail: project_trail(&map.gps2_trail, project_point),
-        mission: map
-            .mission
-            .iter()
-            .map(|item| {
-                let (x, y) = project_point(item.point);
-                MissionItemView {
-                    seq: item.seq,
-                    x,
-                    y,
-                }
-            })
-            .collect(),
+        mission: project_mission(&map.mission, project_point),
         home: map.home.map(project_point),
         current: map.current.map(project_point),
         heading_deg: map.heading_deg,
@@ -288,13 +278,29 @@ fn project_trail(points: &[GeoPoint], project_point: impl Fn(GeoPoint) -> (f64, 
     TrailView { points: projected }
 }
 
+fn project_mission(
+    mission: &BTreeMap<u16, GeoPoint>,
+    project_point: impl Fn(GeoPoint) -> (f64, f64),
+) -> Vec<MissionItemView> {
+    let step = mission.len().div_ceil(MISSION_RENDER_POINTS).max(1);
+
+    mission
+        .iter()
+        .step_by(step)
+        .map(|(seq, point)| {
+            let (x, y) = project_point(*point);
+            MissionItemView { seq: *seq, x, y }
+        })
+        .collect()
+}
+
 #[must_use]
 pub fn all_view_points(map: &MapModel) -> Vec<GeoPoint> {
     let mut points = Vec::new();
     points.extend_from_slice(&map.vehicle_trail);
     points.extend_from_slice(&map.gps1_trail);
     points.extend_from_slice(&map.gps2_trail);
-    points.extend(map.mission.iter().map(|item| item.point));
+    points.extend(map.mission.values().copied());
     points.extend(map.home);
     points.extend(map.current);
 

@@ -1,10 +1,13 @@
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, fmt::Write as _, rc::Rc, sync::Arc};
 
 use carteuv_common::Shell;
 use carteuv_core::{Event, MapSource, UiEvent, ViewModel};
 use dioxus::{html::input_data::MouseButton, prelude::*};
 
 use crate::{util::trail_points, viewport};
+
+const MAX_MISSION_MARKERS: usize = 250;
+const MAX_MISSION_LABELS: usize = 60;
 
 #[component]
 pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
@@ -38,15 +41,17 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     } else {
         String::new()
     };
-    let mission_points = if map.show_mission_line {
-        map.mission
-            .iter()
-            .map(|item| format!("{:.1},{:.1}", item.x, item.y))
-            .collect::<Vec<_>>()
-            .join(" ")
+    let mission_points = if map.show_mission_line && map.mission.len() > 1 {
+        let mut text = String::with_capacity(map.mission.len() * 16);
+        for item in &map.mission {
+            let _ = write!(text, "{:.1},{:.1} ", item.x, item.y);
+        }
+        text
     } else {
         String::new()
     };
+    let mission_marker_step = map.mission.len().div_ceil(MAX_MISSION_MARKERS).max(1);
+    let show_mission_labels = map.mission.len() <= MAX_MISSION_LABELS;
     let source_label = if map.source == MapSource::OpenStreetMap {
         "OSM"
     } else {
@@ -204,7 +209,7 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                     }
 
                     if map.show_mission {
-                        for item in map.mission.iter() {
+                        for item in map.mission.iter().step_by(mission_marker_step) {
                             g { key: "{item.seq}", transform: "translate({item.x} {item.y})",
                                 circle {
                                     r: "6.5",
@@ -212,12 +217,14 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                                     stroke: "#a78bfa",
                                     stroke_width: "2",
                                 }
-                                text {
-                                    class: "mission-seq",
-                                    x: "0",
-                                    y: "3",
-                                    text_anchor: "middle",
-                                    "{item.seq}"
+                                if show_mission_labels {
+                                    text {
+                                        class: "mission-seq",
+                                        x: "0",
+                                        y: "3",
+                                        text_anchor: "middle",
+                                        "{item.seq}"
+                                    }
                                 }
                             }
                         }

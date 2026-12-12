@@ -484,7 +484,7 @@ pub struct ParamGroupView {
 /// Default number of parameters above which a group starts collapsed.
 pub const PARAM_GROUP_FOLD_THRESHOLD: usize = 10;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct MissionItem {
     pub seq: u16,
     pub point: GeoPoint,
@@ -665,7 +665,7 @@ pub struct MapModel {
     pub vehicle_trail: Vec<GeoPoint>,
     pub gps1_trail: Vec<GeoPoint>,
     pub gps2_trail: Vec<GeoPoint>,
-    pub mission: Vec<MissionItem>,
+    pub mission: BTreeMap<u16, GeoPoint>,
     pub home: Option<GeoPoint>,
     pub current: Option<GeoPoint>,
     pub heading_deg: Option<f64>,
@@ -691,7 +691,7 @@ impl Default for MapModel {
             vehicle_trail: Vec::new(),
             gps1_trail: Vec::new(),
             gps2_trail: Vec::new(),
-            mission: Vec::new(),
+            mission: BTreeMap::new(),
             home: None,
             current: None,
             heading_deg: None,
@@ -713,13 +713,7 @@ impl MapModel {
     }
 
     pub fn upsert_mission_item(&mut self, item: MissionItem) {
-        match self
-            .mission
-            .binary_search_by_key(&item.seq, |existing| existing.seq)
-        {
-            Ok(index) => self.mission[index] = item,
-            Err(index) => self.mission.insert(index, item),
-        }
+        self.mission.insert(item.seq, item.point);
     }
 }
 

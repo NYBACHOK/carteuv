@@ -52,6 +52,8 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT_TIMEOUT_MS: u64 = 10_000;
 const STATS_INTERVAL: Duration = Duration::from_millis(500);
+const MISSION_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+const MISSION_REQUEST_ATTEMPTS: u8 = 3;
 const GCS_SYSTEM_ID: u32 = 255;
 const GCS_COMPONENT_ID: u8 = 190;
 const FORWARD_QUEUE_CAPACITY: usize = 256;
@@ -177,6 +179,7 @@ pub struct LinkManager {
     handle: Handle,
     system_id: Arc<AtomicU8>,
     component_id: Arc<AtomicU8>,
+    sequence: Arc<AtomicU8>,
 }
 
 impl Clone for LinkManager {
@@ -190,6 +193,7 @@ impl Clone for LinkManager {
             handle: self.handle.clone(),
             system_id: Arc::clone(&self.system_id),
             component_id: Arc::clone(&self.component_id),
+            sequence: Arc::clone(&self.sequence),
         }
     }
 }
@@ -208,6 +212,7 @@ impl LinkManager {
             handle,
             system_id: Arc::new(AtomicU8::new(1)),
             component_id: Arc::new(AtomicU8::new(1)),
+            sequence: Arc::new(AtomicU8::new(0)),
         }
     }
 
@@ -216,6 +221,7 @@ impl LinkManager {
         self.disconnect_inner().await;
         self.system_id.store(1, Ordering::Relaxed);
         self.component_id.store(1, Ordering::Relaxed);
+        self.sequence.store(0, Ordering::Relaxed);
 
         let url = normalize_url(&url);
         let _ = self
@@ -251,6 +257,7 @@ impl LinkManager {
         let reader_alive = Arc::clone(&alive);
         let reader_last_heartbeat = Arc::clone(&last_heartbeat_ms);
         let reader_connected = Arc::clone(&connected);
+        let reader_sequence = Arc::clone(&self.sequence);
         let reader_url = url;
 
         let reader = self.handle.spawn(async move {
@@ -262,6 +269,7 @@ impl LinkManager {
                 inspector,
                 system_id,
                 component_id,
+                reader_sequence,
                 reader_alive,
                 reader_url,
                 started,
@@ -274,8 +282,9 @@ impl LinkManager {
 
         let heartbeat_connection = Arc::clone(&connection);
         let heartbeat_alive = Arc::clone(&alive);
+        let heartbeat_sequence = Arc::clone(&self.sequence);
         let heartbeat = self.handle.spawn(async move {
-            heartbeat_loop(heartbeat_connection, heartbeat_alive).await;
+            heartbeat_loop(heartbeat_connection, heartbeat_alive, heartbeat_sequence).await;
         });
 
         let stats_events = self.events.clone();
@@ -340,11 +349,7 @@ impl LinkManager {
         let target_system = self.system_id.load(Ordering::Relaxed);
         let target_component = self.component_id.load(Ordering::Relaxed);
         let message = crate::params::param_request_list_message(target_system, target_component);
-        let header = MavHeader {
-            system_id: GCS_SYSTEM_ID,
-            component_id: GCS_COMPONENT_ID,
-            sequence: 0,
-        };
+        let header = gcs_header(&self.sequence);
 
         tracing::debug!(
             target_system,
@@ -379,11 +384,7 @@ impl LinkManager {
             param6: 0.0,
             param7: 0.0,
         });
-        let header = MavHeader {
-            system_id: GCS_SYSTEM_ID,
-            component_id: GCS_COMPONENT_ID,
-            sequence: 0,
-        };
+        let header = gcs_header(&self.sequence);
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, arm, "failed to send arm/disarm command");
@@ -418,11 +419,7 @@ impl LinkManager {
             param6: 0.0,
             param7: 0.0,
         });
-        let header = MavHeader {
-            system_id: GCS_SYSTEM_ID,
-            component_id: GCS_COMPONENT_ID,
-            sequence: 0,
-        };
+        let header = gcs_header(&self.sequence);
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, mode, "failed to send set-mode command");
@@ -486,7 +483,7 @@ async fn connect(url: String) -> anyhow::Result<AsyncConnection<MavMessage>> {
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn read_loop(
     connection: MavConnection,
     counters: Arc<Counters>,
@@ -495,6 +492,7 @@ async fn read_loop(
     inspector: mpsc::Sender<MessageJob>,
     system_id: Arc<AtomicU8>,
     component_id: Arc<AtomicU8>,
+    sequence: Arc<AtomicU8>,
     alive: Arc<AtomicBool>,
     url: String,
     started: Instant,
@@ -502,11 +500,22 @@ async fn read_loop(
     connected: Arc<AtomicBool>,
 ) {
     let mut consecutive_errors = 0_u32;
-    let mut mission_count = None::<u16>;
-    let mut mission_next = 0_u16;
+    let mut mission = MissionState::default();
+    let mut mission_target = None::<(u8, u8)>;
 
     loop {
-        match connection.recv().await {
+        let received = if let Some(deadline) = mission.deadline {
+            if let Ok(result) = time::timeout_at(deadline, connection.recv()).await {
+                result
+            } else {
+                retry_mission(&connection, &sequence, mission_target, &mut mission).await;
+                continue;
+            }
+        } else {
+            connection.recv().await
+        };
+
+        match received {
             Ok((header, message)) => {
                 let message = Arc::new(message);
                 let vehicle_system = u8::try_from(header.system_id).unwrap_or(0);
@@ -516,12 +525,21 @@ async fn read_loop(
                 if let MavMessage::HEARTBEAT(data) = message.as_ref()
                     && is_autopilot_heartbeat(data)
                 {
+                    let previous_system = system_id.load(Ordering::Relaxed);
+                    let previous_component = component_id.load(Ordering::Relaxed);
+                    let target_changed = previous_system != vehicle_system
+                        || previous_component != header.component_id;
+
                     system_id.store(vehicle_system, Ordering::Relaxed);
                     component_id.store(header.component_id, Ordering::Relaxed);
+                    mission_target = Some((vehicle_system, header.component_id));
+
                     let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                     last_heartbeat_ms.store(now, Ordering::Relaxed);
 
-                    if !connected.swap(true, Ordering::Relaxed) {
+                    let first_connection = !connected.swap(true, Ordering::Relaxed);
+
+                    if first_connection {
                         let _ = events
                             .send(Event::Link(LinkEvent::Connected {
                                 url: url.clone(),
@@ -529,9 +547,13 @@ async fn read_loop(
                                 component_id: header.component_id,
                             }))
                             .await;
+                    }
 
+                    if first_connection || target_changed {
+                        mission.expect_list();
                         send_gcs_message(
                             &connection,
+                            &sequence,
                             crate::mission::request_list_message(
                                 vehicle_system,
                                 header.component_id,
@@ -554,20 +576,21 @@ async fn read_loop(
                     }
                 }
 
-                match message.as_ref() {
-                    MavMessage::MISSION_COUNT(_) | MavMessage::MISSION_ITEM_INT(_) => {
-                        handle_mission_message(
-                            &connection,
-                            &events,
-                            header,
-                            vehicle_system,
-                            message.as_ref(),
-                            &mut mission_count,
-                            &mut mission_next,
-                        )
-                        .await;
-                    }
-                    _ => {}
+                if matches!(
+                    message.as_ref(),
+                    MavMessage::MISSION_COUNT(_) | MavMessage::MISSION_ITEM_INT(_)
+                ) {
+                    handle_mission_message(
+                        &connection,
+                        &sequence,
+                        &events,
+                        header,
+                        vehicle_system,
+                        system_id.load(Ordering::Relaxed),
+                        message.as_ref(),
+                        &mut mission,
+                    )
+                    .await;
                 }
 
                 // Field extraction uses serde and is comparatively expensive;
@@ -603,48 +626,182 @@ async fn read_loop(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum MissionRetry {
+    List,
+    Item(u16),
+}
+
+#[derive(Debug, Default)]
+struct MissionState {
+    count: Option<u16>,
+    next: u16,
+    attempts: u8,
+    deadline: Option<time::Instant>,
+}
+
+impl MissionState {
+    fn expect_list(&mut self) {
+        self.count = None;
+        self.next = 0;
+        self.attempts = 0;
+        self.start_deadline();
+    }
+
+    fn on_count(&mut self, count: u16) {
+        self.count = (count > 0).then_some(count);
+        self.next = 0;
+        self.attempts = 0;
+
+        if self.count.is_some() {
+            self.start_deadline();
+        } else {
+            self.deadline = None;
+        }
+    }
+
+    fn on_item(&mut self, seq: u16) -> bool {
+        if self.count.is_none() || seq != self.next {
+            return false;
+        }
+
+        self.next = self.next.saturating_add(1);
+        self.attempts = 0;
+
+        if self.finished() {
+            self.deadline = None;
+        } else {
+            self.start_deadline();
+        }
+
+        true
+    }
+
+    fn finished(&self) -> bool {
+        self.count.is_some_and(|count| self.next >= count)
+    }
+
+    fn on_timeout(&mut self) -> Option<MissionRetry> {
+        if self.attempts >= MISSION_REQUEST_ATTEMPTS {
+            tracing::warn!("mission download timed out; giving up");
+            self.count = None;
+            self.deadline = None;
+            return None;
+        }
+
+        self.attempts = self.attempts.saturating_add(1);
+        self.start_deadline();
+
+        if self.count.is_some() {
+            Some(MissionRetry::Item(self.next))
+        } else {
+            Some(MissionRetry::List)
+        }
+    }
+
+    fn start_deadline(&mut self) {
+        self.deadline = Some(time::Instant::now() + MISSION_REQUEST_TIMEOUT);
+    }
+}
+
+async fn retry_mission(
+    connection: &MavConnection,
+    sequence: &AtomicU8,
+    target: Option<(u8, u8)>,
+    mission: &mut MissionState,
+) {
+    let Some((target_system, target_component)) = target else {
+        mission.deadline = None;
+        return;
+    };
+
+    match mission.on_timeout() {
+        Some(MissionRetry::List) => {
+            send_gcs_message(
+                connection,
+                sequence,
+                crate::mission::request_list_message(target_system, target_component),
+            )
+            .await;
+        }
+        Some(MissionRetry::Item(seq)) => {
+            send_gcs_message(
+                connection,
+                sequence,
+                crate::mission::request_item_message(target_system, target_component, seq),
+            )
+            .await;
+        }
+        None => {}
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_mission_message(
     connection: &MavConnection,
+    sequence: &AtomicU8,
     events: &mpsc::Sender<Event>,
     header: MavHeader,
     vehicle_system: u8,
+    expected_system: u8,
     message: &MavMessage,
-    mission_count: &mut Option<u16>,
-    mission_next: &mut u16,
+    mission: &mut MissionState,
 ) {
-    match message {
-        MavMessage::MISSION_COUNT(data) if mission_targets_us(data.target_system) => {
-            *mission_count = (data.count > 0).then_some(data.count);
-            *mission_next = 0;
-            let _ = events.try_send(Event::MissionCleared);
+    if vehicle_system != expected_system {
+        return;
+    }
 
-            if data.count > 0 {
+    match message {
+        MavMessage::MISSION_COUNT(data)
+            if mission_targets_us(data.target_system, data.target_component) =>
+        {
+            let _ = events.try_send(Event::MissionCleared);
+            mission.on_count(data.count);
+
+            if data.count == 0 {
                 send_gcs_message(
                     connection,
+                    sequence,
+                    crate::mission::ack_message(vehicle_system, header.component_id),
+                )
+                .await;
+            } else {
+                send_gcs_message(
+                    connection,
+                    sequence,
                     crate::mission::request_item_message(
                         vehicle_system,
                         header.component_id,
-                        *mission_next,
+                        mission.next,
                     ),
                 )
                 .await;
             }
         }
-        MavMessage::MISSION_ITEM_INT(data) => {
+        MavMessage::MISSION_ITEM_INT(data)
+            if mission.count.is_some()
+                && mission_targets_us(data.target_system, data.target_component) =>
+        {
             if let Some(item) = crate::mission::item_from_int(data) {
                 let _ = events.try_send(Event::MissionItem(item));
             }
 
-            if data.seq == *mission_next {
-                *mission_next = mission_next.saturating_add(1);
-                if mission_count.is_some_and(|count| *mission_next < count) {
+            if mission.on_item(data.seq) {
+                if mission.finished() {
                     send_gcs_message(
                         connection,
+                        sequence,
+                        crate::mission::ack_message(vehicle_system, header.component_id),
+                    )
+                    .await;
+                } else {
+                    send_gcs_message(
+                        connection,
+                        sequence,
                         crate::mission::request_item_message(
                             vehicle_system,
                             header.component_id,
-                            *mission_next,
+                            mission.next,
                         ),
                     )
                     .await;
@@ -655,24 +812,32 @@ async fn handle_mission_message(
     }
 }
 
-async fn send_gcs_message(connection: &MavConnection, message: MavMessage) {
-    let header = MavHeader {
-        system_id: GCS_SYSTEM_ID,
-        component_id: GCS_COMPONENT_ID,
-        sequence: 0,
-    };
+async fn send_gcs_message(connection: &MavConnection, sequence: &AtomicU8, message: MavMessage) {
+    let header = gcs_header(sequence);
 
     if let Err(error) = connection.send(&header, &message).await {
         tracing::debug!(error = ?error, "failed to send MAVLink mission message");
     }
 }
 
-fn mission_targets_us(target: u8) -> bool {
-    target == u8::try_from(GCS_SYSTEM_ID).unwrap_or(0) || target == 0
+fn gcs_header(sequence: &AtomicU8) -> MavHeader {
+    MavHeader {
+        system_id: GCS_SYSTEM_ID,
+        component_id: GCS_COMPONENT_ID,
+        sequence: sequence.fetch_add(1, Ordering::Relaxed),
+    }
 }
 
-async fn heartbeat_loop(connection: MavConnection, alive: Arc<AtomicBool>) {
-    let mut sequence = 0_u8;
+fn mission_targets_us(target_system: u8, target_component: u8) -> bool {
+    (target_system == u8::try_from(GCS_SYSTEM_ID).unwrap_or(0) || target_system == 0)
+        && (target_component == GCS_COMPONENT_ID || target_component == 0)
+}
+
+async fn heartbeat_loop(
+    connection: MavConnection,
+    alive: Arc<AtomicBool>,
+    sequence: Arc<AtomicU8>,
+) {
     let mut interval = time::interval(HEARTBEAT_INTERVAL);
 
     while alive.load(Ordering::Relaxed) {
@@ -687,14 +852,7 @@ async fn heartbeat_loop(connection: MavConnection, alive: Arc<AtomicBool>) {
             mavlink_version: 3,
         });
 
-        let header = MavHeader {
-            system_id: GCS_SYSTEM_ID,
-            component_id: GCS_COMPONENT_ID,
-            sequence,
-        };
-        sequence = sequence.wrapping_add(1);
-
-        if let Err(error) = connection.send(&header, &message).await {
+        if let Err(error) = connection.send(&gcs_header(&sequence), &message).await {
             tracing::debug!(error = ?error, "failed to send GCS heartbeat");
         }
     }

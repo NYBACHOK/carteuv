@@ -404,6 +404,7 @@ impl crux_core::App for CarteuvApp {
 
                 if target_changed {
                     model.connection.params_requested = false;
+                    model.map.mission.clear();
                 }
 
                 if !model.connection.params_requested {
