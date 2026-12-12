@@ -239,6 +239,31 @@ body {
 .dot.disconnecting {
   background: #f59e0b;
 }
+.battery {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid #1f2937;
+  border-radius: 6px;
+  background: #0b1220;
+  font-size: 10px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+.battery-id {
+  color: #94a3b8;
+}
+.battery-voltage {
+  color: #e2e8f0;
+  font-family: monospace;
+}
+.battery-pct {
+  color: #22c55e;
+}
+.battery.low .battery-pct {
+  color: #f87171;
+}
 .chip {
   display: flex;
   align-items: center;
@@ -553,13 +578,45 @@ body {
   font-size: 10px;
   margin-bottom: 8px;
 }
-pre.fields {
-  margin: 0;
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.field-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px solid #111827;
+  font-family: monospace;
+  font-size: 10px;
+}
+.field-name {
+  width: 105px;
+  min-width: 105px;
+  flex-shrink: 0;
+  color: #94a3b8;
+}
+.field-value {
+  flex: 1;
+  min-width: 0;
+  color: #e2e8f0;
   white-space: pre-wrap;
   word-break: break-word;
-  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+.param-group {
+  border-bottom: 1px solid #1f2937;
+}
+.param-group-title {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: #0d1117;
+  color: #93c5fd;
   font-size: 10px;
-  font-family: monospace;
+  font-weight: 600;
 }
 .list-row {
   padding: 5px 8px;

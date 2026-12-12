@@ -19,12 +19,14 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 - Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch.
 - QGC-style MAVLink inspector:
   - every received message type, count, ID and latest fields;
+  - fields are shown as plain name/value rows, with text fields rendered as text;
   - filter, pause and clear;
   - select a message type to inspect its latest decoded values.
 - `STATUSTEXT` pane with severity and timestamp.
-- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
+- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. Parameters are grouped by their first name segment (for example `BATT_CAPACITY`, `BATT_AMP_PERVLT` and `BATT4_MONITOR` all appear under `BATT`). The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
 - Arm/disarm toggle next to the connection status. It only appears when a vehicle heartbeat is present and sends `MAV_CMD_COMPONENT_ARM_DISARM`.
 - Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode. The selector is limited to ArduPilot vehicles because custom mode ids differ between autopilots.
+- Compact battery status in the top bar for each active battery (voltage and remaining percentage). Batteries with no valid cell data are ignored.
 - Clear-all-trails button under the vehicle/GPS layer toggles.
 - MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
@@ -87,6 +89,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 ## Notes and limitations
 
 - Only UDP is used by the UI right now. The connection string still accepts other transports supported by the `mavlink` crate.
+- A connection is confirmed as `connected` only after the first autopilot heartbeat. If no autopilot heartbeat arrives for 10 seconds, the UI returns to `disconnected`.
 - Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded.
 - The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.

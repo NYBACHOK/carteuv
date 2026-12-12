@@ -656,6 +656,7 @@ dependencies = [
  "futures",
  "mavlink",
  "reqwest",
+ "serde_json",
  "sled",
  "tokio",
  "tracing",
@@ -3822,6 +3823,8 @@ dependencies = [
  "mavlink-core",
  "num-derive 0.5.1",
  "num-traits",
+ "serde",
+ "serde_arrays",
 ]
 
 [[package]]
@@ -3847,6 +3850,7 @@ dependencies = [
  "crc-any",
  "futures",
  "memchr",
+ "serde",
  "tokio",
  "tokio-serial",
 ]
@@ -5665,6 +5669,15 @@ dependencies = [
  "js-sys",
  "serde",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "serde_arrays"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94a16b99c5ea4fe3daccd14853ad260ec00ea043b2708d1fd1da3106dcd8d9df"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

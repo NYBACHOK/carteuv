@@ -159,6 +159,19 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                     }
                 }
 
+                for battery in vm.batteries.iter() {
+                    div {
+                        class: if battery.remaining_pct.is_some_and(|percent| percent <= 20) { "battery low" } else { "battery" },
+                        key: "{battery.id}",
+                        title: "Battery {battery.id} · {battery.cell_count} cells",
+                        span { class: "battery-id", "B{battery.id}" }
+                        span { class: "battery-voltage", {format!("{:.1}V", battery.voltage_v)} }
+                        if let Some(percent) = battery.remaining_pct {
+                            span { class: "battery-pct", "{percent}%" }
+                        }
+                    }
+                }
+
                 if phase == LinkPhase::Connected
                     && let Some(vehicle) = &vm.connection.vehicle
                     && !flight_modes_for(&vehicle.autopilot, &vehicle.vehicle_type).is_empty()

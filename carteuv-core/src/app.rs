@@ -269,6 +269,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.vehicle = None;
                     model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
+                    model.batteries.clear();
                     model.connection.detail = format!("Connecting to {url}…");
                 }
                 LinkEvent::Connected {
@@ -292,6 +293,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.vehicle = None;
                     model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
+                    model.batteries.clear();
                     model.stats = Stats::default();
                 }
                 LinkEvent::Error(error) => {
@@ -300,6 +302,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.vehicle = None;
                     model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
+                    model.batteries.clear();
                     model.stats = Stats::default();
                 }
             },
@@ -334,7 +337,7 @@ impl crux_core::App for CarteuvApp {
                             system_id: sample.system_id,
                             component_id: sample.component_id,
                             count: 0,
-                            fields: Arc::from(""),
+                            fields: Arc::from(Vec::new()),
                         });
 
                     entry.id = sample.id;
@@ -386,6 +389,14 @@ impl crux_core::App for CarteuvApp {
                     commands.push(command);
                 }
             }
+            Event::Battery { id, battery } => match battery {
+                Some(battery) => {
+                    model.batteries.insert(id, battery);
+                }
+                None => {
+                    model.batteries.remove(&id);
+                }
+            },
             Event::Stats(stats) => {
                 model.stats = stats;
             }
@@ -488,6 +499,7 @@ impl crux_core::App for CarteuvApp {
                 selected,
             },
             statustexts: model.statustexts.clone(),
+            batteries: model.batteries.values().cloned().collect(),
             params,
             param_filter: model.param_filter.clone(),
             right: model.right.clone(),

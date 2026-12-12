@@ -473,12 +473,18 @@ pub struct ParamValue {
 }
 
 #[derive(Debug, Clone)]
+pub struct MessageField {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct MessageSample {
     pub id: u32,
     pub name: String,
     pub system_id: u8,
     pub component_id: u8,
-    pub fields: Arc<str>,
+    pub fields: Arc<[MessageField]>,
 }
 
 #[derive(Debug, Clone)]
@@ -488,7 +494,16 @@ pub struct MessageInfo {
     pub system_id: u8,
     pub component_id: u8,
     pub count: u64,
-    pub fields: Arc<str>,
+    pub fields: Arc<[MessageField]>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BatteryInfo {
+    pub id: u8,
+    pub voltage_v: f32,
+    pub current_a: Option<f32>,
+    pub remaining_pct: Option<u8>,
+    pub cell_count: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -748,6 +763,7 @@ pub struct Model {
     pub map: MapModel,
     pub inspector: InspectorModel,
     pub statustexts: Vec<StatusText>,
+    pub batteries: BTreeMap<u8, BatteryInfo>,
     pub params: BTreeMap<String, ParamValue>,
     pub param_filter: String,
     pub right: RightPanelModel,
@@ -828,6 +844,7 @@ pub struct ViewModel {
     pub map: MapView,
     pub inspector: InspectorView,
     pub statustexts: Vec<StatusText>,
+    pub batteries: Vec<BatteryInfo>,
     pub params: Vec<ParamValue>,
     pub param_filter: String,
     pub right: RightPanelModel,

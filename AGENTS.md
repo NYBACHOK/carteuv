@@ -54,6 +54,8 @@ feature.
 | `carteuv-core/src/geo.rs` | Web-Mercator projection, tile layout, trails |
 | `carteuv-common/src/shell.rs` | Tokio runtime, Crux effect runner, UI subscription |
 | `carteuv-common/src/link.rs` | MAVLink transport, decode, stats, fan-out |
+| `carteuv-common/src/messages.rs` | inspector field extraction from generated message data |
+| `carteuv-common/src/params.rs` | parameter decoding, grouping and PARAM_REQUEST_LIST construction |
 | `carteuv-common/src/scan.rs` | UDP MAVLink port autodetection |
 | `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
 | `carteuv-common/examples/sim.rs` | local MAVLink simulator |
@@ -154,9 +156,11 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
 - `MavHeader.system_id` is `u32`, `component_id` is `u8` in mavlink 0.21.
 - Auto-scan binds candidate UDP ports in parallel and looks for a MAVLink
   frame; it then reconnects the real `udpin` socket.
-- The app sends a GCS heartbeat. Parameters are requested with
-  `PARAM_REQUEST_LIST` after the first heartbeat identifies the target
-  system/component. The arm/disarm button sends
+- The app sends a GCS heartbeat. A connection is confirmed as connected only
+  on the first autopilot heartbeat; if none arrives for 10 seconds the shell
+  watches for silence and emits `LinkEvent::Disconnected`.
+- Parameters are requested with `PARAM_REQUEST_LIST` after the first heartbeat
+  identifies the target system/component. The arm/disarm button sends
   `MAV_CMD_COMPONENT_ARM_DISARM` via `COMMAND_LONG`; the mode selector sends
   `MAV_CMD_DO_SET_MODE` for ArduPilot vehicles only (custom mode ids differ
   between autopilots). UI state is updated from the next heartbeat, not
@@ -164,6 +168,12 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
 - Only autopilot heartbeats update the vehicle/mode state and target ids;
   gimbal/camera/GCS heartbeats are still visible in the inspector but do not
   replace the vehicle or redirect commands.
+- `BATTERY_STATUS` updates are kept per battery id; batteries with no valid
+  cell voltages are removed. Batteries are cleared on disconnect.
+- Inspector fields are extracted from serde message data into name/value rows;
+  text fields such as `STATUSTEXT.text` stay text.
+- Parameters are grouped by the first segment before `_`, stripping trailing
+  digits (`BATT4_MONITOR` -> `BATT`).
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

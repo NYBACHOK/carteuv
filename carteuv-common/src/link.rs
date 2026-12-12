@@ -20,15 +20,15 @@ use std::{
 };
 
 use carteuv_core::{
-    Event, GeoPoint, GpsSample, GpsSource, LinkEvent, MessageSample, ParamValue, PositionSample,
+    BatteryInfo, Event, GeoPoint, GpsSample, GpsSource, LinkEvent, MessageSample, PositionSample,
     Stats, StatusText, VehicleInfo,
 };
 use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader, Message,
     dialects::ardupilotmega::{
-        COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA,
-        HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage, MavModeFlag,
-        MavState, MavType, PARAM_REQUEST_LIST_DATA,
+        BATTERY_STATUS_DATA, COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
+        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
+        MavModeFlag, MavState, MavType,
     },
 };
 use tokio::{
@@ -44,6 +44,8 @@ use tokio::{
 const RECOVERY_DELAY: Duration = Duration::from_millis(500);
 const MAX_RECV_ERRORS: u32 = 10;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
+const HEARTBEAT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+const HEARTBEAT_TIMEOUT_MS: u64 = 10_000;
 const STATS_INTERVAL: Duration = Duration::from_millis(500);
 const GCS_SYSTEM_ID: u32 = 255;
 const GCS_COMPONENT_ID: u8 = 190;
@@ -229,13 +231,20 @@ impl LinkManager {
 
         let counters = Arc::new(Counters::new());
         let alive = Arc::new(AtomicBool::new(true));
+        let started = Instant::now();
+        let last_heartbeat_ms = Arc::new(AtomicU64::new(0));
+        let connected = Arc::new(AtomicBool::new(false));
         let system_id = Arc::clone(&self.system_id);
         let component_id = Arc::clone(&self.component_id);
         let events = self.events.clone();
+        let watchdog_events = self.events.clone();
         let forwarder = self.forwarder.clone();
         let reader_connection = Arc::clone(&connection);
         let reader_counters = Arc::clone(&counters);
         let reader_alive = Arc::clone(&alive);
+        let reader_last_heartbeat = Arc::clone(&last_heartbeat_ms);
+        let reader_connected = Arc::clone(&connected);
+        let reader_url = url;
 
         let reader = self.handle.spawn(async move {
             read_loop(
@@ -246,9 +255,14 @@ impl LinkManager {
                 system_id,
                 component_id,
                 reader_alive,
+                reader_url,
+                started,
+                reader_last_heartbeat,
+                reader_connected,
             )
             .await;
         });
+        let reader_abort = reader.abort_handle();
 
         let heartbeat_connection = Arc::clone(&connection);
         let heartbeat_alive = Arc::clone(&alive);
@@ -262,9 +276,36 @@ impl LinkManager {
             stats_loop(counters, stats_events, stats_alive).await;
         });
 
+        let watchdog_alive = Arc::clone(&alive);
+        let watchdog_last_heartbeat = Arc::clone(&last_heartbeat_ms);
+        let watchdog = self.handle.spawn(async move {
+            let mut interval = time::interval(HEARTBEAT_CHECK_INTERVAL);
+
+            loop {
+                interval.tick().await;
+
+                if !watchdog_alive.load(Ordering::Relaxed) {
+                    return;
+                }
+
+                let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let last = watchdog_last_heartbeat.load(Ordering::Relaxed);
+
+                if now.saturating_sub(last) >= HEARTBEAT_TIMEOUT_MS {
+                    tracing::warn!("autopilot heartbeat timeout; disconnecting");
+                    watchdog_alive.store(false, Ordering::Relaxed);
+                    reader_abort.abort();
+                    let _ = watchdog_events
+                        .send(Event::Link(LinkEvent::Disconnected))
+                        .await;
+                    return;
+                }
+            }
+        });
+
         let previous = self.active.lock().await.replace(ActiveLink {
             connection,
-            tasks: vec![reader, heartbeat, stats_task],
+            tasks: vec![reader, heartbeat, stats_task, watchdog],
         });
 
         if let Some(previous) = previous {
@@ -272,15 +313,6 @@ impl LinkManager {
                 task.abort();
             }
         }
-
-        let _ = self
-            .events
-            .send(Event::Link(LinkEvent::Connected {
-                url,
-                system_id: self.system_id.load(Ordering::Relaxed),
-                component_id: self.component_id.load(Ordering::Relaxed),
-            }))
-            .await;
     }
 
     pub async fn disconnect(&self) {
@@ -315,10 +347,7 @@ impl LinkManager {
 
         let target_system = self.system_id.load(Ordering::Relaxed);
         let target_component = self.component_id.load(Ordering::Relaxed);
-        let message = MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA {
-            target_system,
-            target_component,
-        });
+        let message = crate::params::param_request_list_message(target_system, target_component);
         let header = MavHeader {
             system_id: GCS_SYSTEM_ID,
             component_id: GCS_COMPONENT_ID,
@@ -415,6 +444,7 @@ async fn connect(url: String) -> anyhow::Result<AsyncConnection<MavMessage>> {
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn read_loop(
     connection: MavConnection,
     counters: Arc<Counters>,
@@ -423,6 +453,10 @@ async fn read_loop(
     system_id: Arc<AtomicU8>,
     component_id: Arc<AtomicU8>,
     alive: Arc<AtomicBool>,
+    url: String,
+    started: Instant,
+    last_heartbeat_ms: Arc<AtomicU64>,
+    connected: Arc<AtomicBool>,
 ) {
     let mut consecutive_errors = 0_u32;
 
@@ -435,11 +469,21 @@ async fn read_loop(
                 if let MavMessage::HEARTBEAT(data) = &message
                     && is_autopilot_heartbeat(data)
                 {
-                    system_id.store(
-                        u8::try_from(header.system_id).unwrap_or(0),
-                        Ordering::Relaxed,
-                    );
+                    let system = u8::try_from(header.system_id).unwrap_or(0);
+                    system_id.store(system, Ordering::Relaxed);
                     component_id.store(header.component_id, Ordering::Relaxed);
+                    let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    last_heartbeat_ms.store(now, Ordering::Relaxed);
+
+                    if !connected.swap(true, Ordering::Relaxed) {
+                        let _ = events
+                            .send(Event::Link(LinkEvent::Connected {
+                                url: url.clone(),
+                                system_id: system,
+                                component_id: header.component_id,
+                            }))
+                            .await;
+                    }
                 }
 
                 for event in decode_message(header, &message) {
@@ -548,7 +592,7 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
         name: message.message_name().to_owned(),
         system_id: u8::try_from(header.system_id).unwrap_or(0),
         component_id: header.component_id,
-        fields: compact_fields(message),
+        fields: crate::messages::extract_fields(message),
     })];
 
     match message {
@@ -576,16 +620,15 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
             }));
         }
         MavMessage::PARAM_VALUE(data) => {
-            let name = char_array(&data.param_id);
-            if !name.is_empty() {
-                events.push(Event::Param(ParamValue {
-                    name,
-                    value: data.param_value,
-                    value_type: enum_label(&format!("{:?}", data.param_type), "MAV_PARAM_TYPE_"),
-                    index: data.param_index,
-                    count: data.param_count,
-                }));
+            if let Some(param) = crate::params::parse_param_value(data) {
+                events.push(Event::Param(param));
             }
+        }
+        MavMessage::BATTERY_STATUS(data) => {
+            events.push(Event::Battery {
+                id: data.id,
+                battery: battery_info(data),
+            });
         }
         MavMessage::HEARTBEAT(data) if is_autopilot_heartbeat(data) => {
             let vehicle_type = enum_label(&format!("{:?}", data.mavtype), "MAV_TYPE_");
@@ -672,9 +715,27 @@ fn home_point(data: &HOME_POSITION_DATA) -> GeoPoint {
     )
 }
 
-fn compact_fields(message: &MavMessage) -> Arc<str> {
-    let text = format!("{message:#?}");
-    Arc::from(text)
+fn battery_info(data: &BATTERY_STATUS_DATA) -> Option<BatteryInfo> {
+    let cells = data
+        .voltages
+        .iter()
+        .copied()
+        .filter(|voltage| *voltage != 0 && *voltage != u16::MAX)
+        .collect::<Vec<_>>();
+
+    if cells.is_empty() {
+        return None;
+    }
+
+    Some(BatteryInfo {
+        id: data.id,
+        voltage_v: cells.iter().map(|voltage| f32::from(*voltage)).sum::<f32>() / 1000.0,
+        current_a: (data.current_battery >= 0).then_some(f32::from(data.current_battery) / 100.0),
+        remaining_pct: u8::try_from(data.battery_remaining)
+            .ok()
+            .filter(|percent| *percent <= 100),
+        cell_count: cells.len(),
+    })
 }
 
 fn char_array<const N: usize>(value: &mavlink::types::CharArray<N>) -> String {

@@ -1,6 +1,8 @@
 //! Rust shell and shared runtime for `CarteUV`.
 
 pub mod link;
+pub mod messages;
+pub mod params;
 pub mod scan;
 pub mod shell;
 pub mod tiles;

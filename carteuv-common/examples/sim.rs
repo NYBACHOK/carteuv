@@ -22,9 +22,10 @@ use std::{
 use mavlink::{
     AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
-        ATTITUDE_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA,
-        HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage, MavModeFlag, MavState, MavType,
-        PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
+        ATTITUDE_DATA, BATTERY_STATUS_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
+        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
+        MavModeFlag, MavState, MavType, NAV_CONTROLLER_OUTPUT_DATA, PARAM_VALUE_DATA,
+        STATUSTEXT_DATA, VFR_HUD_DATA,
     },
     types::CharArray,
 };
@@ -165,6 +166,35 @@ async fn main() -> anyhow::Result<()> {
                 alt,
                 climb: 0.4,
             }),
+            MavMessage::NAV_CONTROLLER_OUTPUT(NAV_CONTROLLER_OUTPUT_DATA {
+                nav_roll: 1.2,
+                nav_pitch: -0.4,
+                nav_bearing: heading as i16,
+                target_bearing: heading as i16,
+                wp_dist: 120,
+                alt_error: 1.5,
+                aspd_error: 0.2,
+                xtrack_error: -0.3,
+                ..Default::default()
+            }),
+            MavMessage::BATTERY_STATUS(BATTERY_STATUS_DATA {
+                id: 0,
+                temperature: 250,
+                voltages: [4100, 4110, 4090, 4105, 0, 0, 0, 0, 0, 0],
+                current_battery: 1250,
+                current_consumed: 120,
+                battery_remaining: 87,
+                ..Default::default()
+            }),
+            // Deliberately report a second battery with no cells; the UI must
+            // not show it as an active battery.
+            MavMessage::BATTERY_STATUS(BATTERY_STATUS_DATA {
+                id: 1,
+                voltages: [0; 10],
+                current_battery: -1,
+                battery_remaining: -1,
+                ..Default::default()
+            }),
         ];
 
         for message in messages {
@@ -197,6 +227,8 @@ async fn main() -> anyhow::Result<()> {
                 ("WPNAV_SPEED", 500.0),
                 ("RTL_ALT", 1500.0),
                 ("BATT_CAPACITY", 5200.0),
+                ("BATT_AMP_PERVLT", 18.0),
+                ("BATT4_MONITOR", 1.0),
             ]
             .into_iter()
             .enumerate()
@@ -209,7 +241,7 @@ async fn main() -> anyhow::Result<()> {
                             param_value: value,
                             param_type:
                                 mavlink::dialects::ardupilotmega::MavParamType::MAV_PARAM_TYPE_REAL32,
-                            param_count: 4,
+                            param_count: 6,
                             param_index: index as u16,
                         }),
                     )

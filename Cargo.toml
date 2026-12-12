@@ -23,9 +23,11 @@ mavlink = { version = "0.21", default-features = false, features = [
     "std",
     "transport-udp",
     "dialect-ardupilotmega",
+    "serde",
     "tokio",
 ] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde_json = "1.0"
 sled = "0.34"
 tokio = "1.54"
 

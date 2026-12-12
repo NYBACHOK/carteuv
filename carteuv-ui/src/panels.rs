@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use carteuv_common::Shell;
+use carteuv_common::{Shell, params::group_params};
 use carteuv_core::{Event, LinkPhase, RightView, UiEvent, ViewModel};
 use dioxus::prelude::*;
 
@@ -222,7 +222,14 @@ fn inspector_body(vm: &ViewModel, shell: &Shell) -> Element {
                     div { class: "detail-meta",
                         "sys {selected.system_id} · comp {selected.component_id} · {selected.count} received"
                     }
-                    pre { class: "fields", "{selected.fields}" }
+                    div { class: "fields",
+                        for field in selected.fields.iter() {
+                            div { class: "field-row", key: "{field.name}",
+                                span { class: "field-name", "{field.name}" }
+                                span { class: "field-value", "{field.value}" }
+                            }
+                        }
+                    }
                 } else {
                     div { class: "empty", "Select a message type to inspect its latest values" }
                 }
@@ -247,18 +254,28 @@ fn messages_body(vm: &ViewModel) -> Element {
 }
 
 fn params_body(vm: &ViewModel) -> Element {
+    let groups = group_params(vm.params.iter().cloned());
+
     rsx! {
-        if vm.params.is_empty() {
+        if groups.is_empty() {
             div { class: "empty",
                 "No parameters loaded. Press Request, or connect to request PARAM_LIST automatically."
             }
         }
-        for param in vm.params.iter() {
-            div { class: "list-row", key: "{param.name}",
-                span { "{param.name}" }
-                span {
-                    span { class: "value", "{format_value(param.value)}" }
-                    span { class: "muted", "  {param.value_type}" }
+        for group in groups {
+            div { class: "param-group", key: "{group.name}",
+                div { class: "param-group-title",
+                    span { "{group.name}" }
+                    span { class: "count", "{group.params.len()}" }
+                }
+                for param in group.params {
+                    div { class: "list-row", key: "{param.name}",
+                        span { "{param.name}" }
+                        span {
+                            span { class: "value", "{format_value(param.value)}" }
+                            span { class: "muted", "  {param.value_type}" }
+                        }
+                    }
                 }
             }
         }

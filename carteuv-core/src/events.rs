@@ -5,8 +5,8 @@
 //! logic testable and independent from the transport.
 
 use crate::model::{
-    GeoPoint, GpsSample, MapSource, MessageSample, ParamValue, PositionSample, RightView,
-    ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
+    BatteryInfo, GeoPoint, GpsSample, MapSource, MessageSample, ParamValue, PositionSample,
+    RightView, ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
 };
 
 #[derive(Debug, Clone)]
@@ -31,6 +31,11 @@ pub enum Event {
     Param(ParamValue),
     /// Vehicle heartbeat information.
     Heartbeat(VehicleInfo),
+    /// Latest state for one battery, or `None` when the battery is missing.
+    Battery {
+        id: u8,
+        battery: Option<BatteryInfo>,
+    },
     /// Updated transport statistics.
     Stats(Stats),
     /// One or more raster map tiles finished downloading.
