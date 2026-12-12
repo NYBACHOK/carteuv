@@ -20,11 +20,11 @@ use std::{
 };
 
 use carteuv_core::{
-    BatteryInfo, Event, GeoPoint, GpsSample, GpsSource, LinkEvent, MessageSample, PositionSample,
-    Stats, StatusText, VehicleInfo,
+    BatteryInfo, Event, GeoPoint, GpsSample, GpsSource, LinkEvent, PositionSample, Stats,
+    StatusText, VehicleInfo,
 };
 use mavlink::{
-    AsyncConnection, AsyncMavConnection, MavHeader, Message,
+    AsyncConnection, AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
         BATTERY_STATUS_DATA, COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
         GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
@@ -39,6 +39,11 @@ use tokio::{
     },
     task::JoinHandle,
     time::{self, Instant},
+};
+
+use crate::{
+    messages::{MessageJob, start_field_worker},
+    text::{char_array, enum_label},
 };
 
 const RECOVERY_DELAY: Duration = Duration::from_millis(500);
@@ -81,7 +86,7 @@ impl Counters {
 
 enum ForwardCommand {
     SetTargets(Vec<String>),
-    Message(MavHeader, Box<MavMessage>),
+    Message(MavHeader, Arc<MavMessage>),
 }
 
 #[derive(Clone)]
@@ -102,11 +107,8 @@ impl Forwarder {
         }
     }
 
-    fn forward(&self, header: MavHeader, message: MavMessage) {
-        if let Err(error) = self
-            .tx
-            .try_send(ForwardCommand::Message(header, Box::new(message)))
-        {
+    fn forward(&self, header: MavHeader, message: Arc<MavMessage>) {
+        if let Err(error) = self.tx.try_send(ForwardCommand::Message(header, message)) {
             tracing::debug!(error = ?error, "forward queue full or closed; dropping message");
         }
     }
@@ -122,7 +124,7 @@ async fn forward_loop(mut rx: mpsc::Receiver<ForwardCommand>) {
             }
             ForwardCommand::Message(header, message) => {
                 for connection in targets.values() {
-                    if let Err(error) = connection.send(&header, &message).await {
+                    if let Err(error) = connection.send(&header, message.as_ref()).await {
                         tracing::debug!(error = ?error, "failed to forward MAVLink message");
                     }
                 }
@@ -170,6 +172,7 @@ pub struct LinkManager {
     active: Arc<Mutex<Option<ActiveLink>>>,
     lifecycle: Arc<Mutex<()>>,
     forwarder: Forwarder,
+    inspector: mpsc::Sender<MessageJob>,
     events: mpsc::Sender<Event>,
     handle: Handle,
     system_id: Arc<AtomicU8>,
@@ -182,6 +185,7 @@ impl Clone for LinkManager {
             active: Arc::clone(&self.active),
             lifecycle: Arc::clone(&self.lifecycle),
             forwarder: self.forwarder.clone(),
+            inspector: self.inspector.clone(),
             events: self.events.clone(),
             handle: self.handle.clone(),
             system_id: Arc::clone(&self.system_id),
@@ -193,10 +197,13 @@ impl Clone for LinkManager {
 impl LinkManager {
     #[must_use]
     pub fn new(events: mpsc::Sender<Event>, handle: Handle) -> Self {
+        let inspector = start_field_worker(events.clone(), &handle);
+
         Self {
             active: Arc::new(Mutex::new(None)),
             lifecycle: Arc::new(Mutex::new(())),
             forwarder: Forwarder::new(&handle),
+            inspector,
             events,
             handle,
             system_id: Arc::new(AtomicU8::new(1)),
@@ -237,8 +244,8 @@ impl LinkManager {
         let system_id = Arc::clone(&self.system_id);
         let component_id = Arc::clone(&self.component_id);
         let events = self.events.clone();
-        let watchdog_events = self.events.clone();
         let forwarder = self.forwarder.clone();
+        let inspector = self.inspector.clone();
         let reader_connection = Arc::clone(&connection);
         let reader_counters = Arc::clone(&counters);
         let reader_alive = Arc::clone(&alive);
@@ -252,6 +259,7 @@ impl LinkManager {
                 reader_counters,
                 events,
                 forwarder,
+                inspector,
                 system_id,
                 component_id,
                 reader_alive,
@@ -276,32 +284,16 @@ impl LinkManager {
             stats_loop(counters, stats_events, stats_alive).await;
         });
 
-        let watchdog_alive = Arc::clone(&alive);
-        let watchdog_last_heartbeat = Arc::clone(&last_heartbeat_ms);
-        let watchdog = self.handle.spawn(async move {
-            let mut interval = time::interval(HEARTBEAT_CHECK_INTERVAL);
-
-            loop {
-                interval.tick().await;
-
-                if !watchdog_alive.load(Ordering::Relaxed) {
-                    return;
-                }
-
-                let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                let last = watchdog_last_heartbeat.load(Ordering::Relaxed);
-
-                if now.saturating_sub(last) >= HEARTBEAT_TIMEOUT_MS {
-                    tracing::warn!("autopilot heartbeat timeout; disconnecting");
-                    watchdog_alive.store(false, Ordering::Relaxed);
-                    reader_abort.abort();
-                    let _ = watchdog_events
-                        .send(Event::Link(LinkEvent::Disconnected))
-                        .await;
-                    return;
-                }
-            }
-        });
+        let watchdog = spawn_heartbeat_watchdog(
+            &self.handle,
+            self.events.clone(),
+            Arc::clone(&self.active),
+            Arc::clone(&connection),
+            Arc::clone(&alive),
+            Arc::clone(&last_heartbeat_ms),
+            started,
+            reader_abort,
+        );
 
         let previous = self.active.lock().await.replace(ActiveLink {
             connection,
@@ -438,6 +430,56 @@ impl LinkManager {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn spawn_heartbeat_watchdog(
+    handle: &Handle,
+    events: mpsc::Sender<Event>,
+    active: Arc<Mutex<Option<ActiveLink>>>,
+    connection: MavConnection,
+    alive: Arc<AtomicBool>,
+    last_heartbeat_ms: Arc<AtomicU64>,
+    started: Instant,
+    reader_abort: tokio::task::AbortHandle,
+) -> JoinHandle<()> {
+    handle.spawn(async move {
+        let mut interval = time::interval(HEARTBEAT_CHECK_INTERVAL);
+
+        loop {
+            interval.tick().await;
+
+            if !alive.load(Ordering::Relaxed) {
+                return;
+            }
+
+            let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let last = last_heartbeat_ms.load(Ordering::Relaxed);
+
+            if now.saturating_sub(last) >= HEARTBEAT_TIMEOUT_MS {
+                tracing::warn!("autopilot heartbeat timeout; disconnecting");
+                alive.store(false, Ordering::Relaxed);
+                reader_abort.abort();
+
+                // Only clear the link if it is still ours: a reconnect may
+                // already have replaced it while this task was waking up.
+                let mut current = active.lock().await;
+                let ours = current
+                    .as_ref()
+                    .is_some_and(|link| Arc::ptr_eq(&link.connection, &connection));
+
+                if ours {
+                    current.take();
+                }
+                drop(current);
+
+                if ours {
+                    let _ = events.send(Event::Link(LinkEvent::Disconnected)).await;
+                }
+                return;
+            }
+        }
+    })
+}
+
 async fn connect(url: String) -> anyhow::Result<AsyncConnection<MavMessage>> {
     mavlink::connect_async::<MavMessage>(&url)
         .await
@@ -450,6 +492,7 @@ async fn read_loop(
     counters: Arc<Counters>,
     events: mpsc::Sender<Event>,
     forwarder: Forwarder,
+    inspector: mpsc::Sender<MessageJob>,
     system_id: Arc<AtomicU8>,
     component_id: Arc<AtomicU8>,
     alive: Arc<AtomicBool>,
@@ -463,10 +506,11 @@ async fn read_loop(
     loop {
         match connection.recv().await {
             Ok((header, message)) => {
+                let message = Arc::new(message);
                 consecutive_errors = 0;
-                counters.record(encoded_size(header, &message));
+                counters.record(encoded_size(header, message.as_ref()));
 
-                if let MavMessage::HEARTBEAT(data) = &message
+                if let MavMessage::HEARTBEAT(data) = message.as_ref()
                     && is_autopilot_heartbeat(data)
                 {
                     let system = u8::try_from(header.system_id).unwrap_or(0);
@@ -486,7 +530,7 @@ async fn read_loop(
                     }
                 }
 
-                for event in decode_message(header, &message) {
+                for event in decode_message(header, message.as_ref()) {
                     match events.try_send(event) {
                         Ok(()) => {}
                         Err(TrySendError::Full(_)) => {
@@ -497,6 +541,17 @@ async fn read_loop(
                             return;
                         }
                     }
+                }
+
+                // Field extraction uses serde and is comparatively expensive;
+                // keep it off the receive/forward path and drop inspector
+                // updates rather than slowing telemetry when it falls behind.
+                if let Err(error) = inspector.try_send(MessageJob {
+                    system_id: u8::try_from(header.system_id).unwrap_or(0),
+                    component_id: header.component_id,
+                    message: Arc::clone(&message),
+                }) {
+                    tracing::debug!(error = ?error, "inspector queue full; dropping message fields");
                 }
 
                 forwarder.forward(header, message);
@@ -587,13 +642,7 @@ fn encoded_size(header: MavHeader, message: &MavMessage) -> u64 {
 }
 
 fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
-    let mut events = vec![Event::Message(MessageSample {
-        id: message.message_id(),
-        name: message.message_name().to_owned(),
-        system_id: u8::try_from(header.system_id).unwrap_or(0),
-        component_id: header.component_id,
-        fields: crate::messages::extract_fields(message),
-    })];
+    let mut events = Vec::new();
 
     match message {
         MavMessage::GPS_RAW_INT(data) => {
@@ -736,17 +785,6 @@ fn battery_info(data: &BATTERY_STATUS_DATA) -> Option<BatteryInfo> {
             .filter(|percent| *percent <= 100),
         cell_count: cells.len(),
     })
-}
-
-fn char_array<const N: usize>(value: &mavlink::types::CharArray<N>) -> String {
-    String::from_utf8_lossy(value.as_slice())
-        .trim_end_matches('\0')
-        .trim()
-        .to_owned()
-}
-
-fn enum_label(value: &str, prefix: &str) -> String {
-    value.strip_prefix(prefix).unwrap_or(value).to_owned()
 }
 
 #[must_use]

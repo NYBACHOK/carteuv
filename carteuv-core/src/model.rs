@@ -466,10 +466,18 @@ pub struct StatusText {
 #[derive(Debug, Clone)]
 pub struct ParamValue {
     pub name: String,
+    /// Display group derived from the first name segment (`BATT4_MONITOR` -> `BATT`).
+    pub group: String,
     pub value: f32,
     pub value_type: String,
     pub index: u16,
     pub count: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParamGroupView {
+    pub name: String,
+    pub params: Vec<ParamValue>,
 }
 
 #[derive(Debug, Clone)]
@@ -765,6 +773,8 @@ pub struct Model {
     pub statustexts: Vec<StatusText>,
     pub batteries: BTreeMap<u8, BatteryInfo>,
     pub params: BTreeMap<String, ParamValue>,
+    pub param_groups: Arc<Vec<ParamGroupView>>,
+    pub param_count: usize,
     pub param_filter: String,
     pub right: RightPanelModel,
     pub stats: Stats,
@@ -776,6 +786,34 @@ pub struct Model {
 }
 
 impl Model {
+    /// Rebuild the filtered parameter groups after a parameter or the filter
+    /// changes, so the view does not regroup the whole set on every update.
+    pub(crate) fn refresh_param_groups(&mut self) {
+        let filter = self.param_filter.to_lowercase();
+        let mut groups = BTreeMap::<String, Vec<ParamValue>>::new();
+        let mut count = 0_usize;
+
+        for param in self.params.values() {
+            if !filter.is_empty() && !param.name.to_lowercase().contains(&filter) {
+                continue;
+            }
+
+            count += 1;
+            groups
+                .entry(param.group.clone())
+                .or_default()
+                .push(param.clone());
+        }
+
+        self.param_count = count;
+        self.param_groups = Arc::new(
+            groups
+                .into_iter()
+                .map(|(name, params)| ParamGroupView { name, params })
+                .collect(),
+        );
+    }
+
     pub(crate) fn insert_tile(&mut self, tile: TileData) {
         if let std::collections::hash_map::Entry::Vacant(slot) = self.tiles.entry(tile.key) {
             slot.insert(tile.data_url);
@@ -845,7 +883,8 @@ pub struct ViewModel {
     pub inspector: InspectorView,
     pub statustexts: Vec<StatusText>,
     pub batteries: Vec<BatteryInfo>,
-    pub params: Vec<ParamValue>,
+    pub param_groups: Arc<Vec<ParamGroupView>>,
+    pub param_count: usize,
     pub param_filter: String,
     pub right: RightPanelModel,
     pub stats: Stats,

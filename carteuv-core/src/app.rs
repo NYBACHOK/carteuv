@@ -248,6 +248,7 @@ impl crux_core::App for CarteuvApp {
                 }
                 UiEvent::ParamFilterChanged(value) => {
                     model.param_filter = value;
+                    model.refresh_param_groups();
                 }
 
                 UiEvent::RightSelectTop(view) => {
@@ -370,6 +371,7 @@ impl crux_core::App for CarteuvApp {
             }
             Event::Param(param) => {
                 model.params.insert(param.name.clone(), param);
+                model.refresh_param_groups();
             }
             Event::Heartbeat(info) => {
                 let target_changed = model.connection.system_id != Some(info.system_id)
@@ -477,16 +479,6 @@ impl crux_core::App for CarteuvApp {
             .and_then(|name| model.inspector.messages.get(name))
             .cloned();
 
-        let param_filter = model.param_filter.to_lowercase();
-        let params = model
-            .params
-            .values()
-            .filter(|param| {
-                param_filter.is_empty() || param.name.to_lowercase().contains(&param_filter)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-
         ViewModel {
             connection: model.connection.clone(),
             proxy_input: model.proxy_input.clone(),
@@ -500,7 +492,8 @@ impl crux_core::App for CarteuvApp {
             },
             statustexts: model.statustexts.clone(),
             batteries: model.batteries.values().cloned().collect(),
-            params,
+            param_groups: Arc::clone(&model.param_groups),
+            param_count: model.param_count,
             param_filter: model.param_filter.clone(),
             right: model.right.clone(),
             stats: model.stats,

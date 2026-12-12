@@ -5,6 +5,7 @@ pub mod messages;
 pub mod params;
 pub mod scan;
 pub mod shell;
+mod text;
 pub mod tiles;
 
 pub use shell::Shell;

@@ -8,11 +8,51 @@
 
 use std::sync::Arc;
 
-use carteuv_core::MessageField;
+use carteuv_core::{Event, MessageField, MessageSample};
 use mavlink::{Message, dialects::ardupilotmega::MavMessage};
 use serde_json::Value;
+use tokio::{runtime::Handle, sync::mpsc};
 
-pub fn extract_fields(message: &MavMessage) -> Arc<[MessageField]> {
+const MESSAGE_FIELD_QUEUE_CAPACITY: usize = 256;
+
+/// A message queued for asynchronous inspector-field extraction.
+pub(crate) struct MessageJob {
+    pub system_id: u8,
+    pub component_id: u8,
+    pub message: Arc<MavMessage>,
+}
+
+/// Start the inspector-field worker and return its bounded job queue.
+///
+/// Field extraction happens off the `MAVLink` receive/forward path. If the
+/// inspector falls behind, old field updates are dropped rather than slowing
+/// down telemetry.
+pub(crate) fn start_field_worker(
+    events: mpsc::Sender<Event>,
+    handle: &Handle,
+) -> mpsc::Sender<MessageJob> {
+    let (tx, mut rx) = mpsc::channel::<MessageJob>(MESSAGE_FIELD_QUEUE_CAPACITY);
+
+    handle.spawn(async move {
+        while let Some(job) = rx.recv().await {
+            let sample = MessageSample {
+                id: job.message.message_id(),
+                name: job.message.message_name().to_owned(),
+                system_id: job.system_id,
+                component_id: job.component_id,
+                fields: extract_fields(&job.message),
+            };
+
+            if events.try_send(Event::Message(sample)).is_err() {
+                tracing::debug!("shell event queue full; dropping inspector message");
+            }
+        }
+    });
+
+    tx
+}
+
+fn extract_fields(message: &MavMessage) -> Arc<[MessageField]> {
     let value = match serde_json::to_value(message) {
         Ok(value) => value,
         Err(error) => {

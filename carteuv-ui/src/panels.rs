@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use carteuv_common::{Shell, params::group_params};
+use carteuv_common::Shell;
 use carteuv_core::{Event, LinkPhase, RightView, UiEvent, ViewModel};
 use dioxus::prelude::*;
 
@@ -168,7 +168,7 @@ fn pane_controls(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
                     onclick: move |_| shell_request.dispatch(Event::Ui(UiEvent::RequestParams)),
                     "Request"
                 }
-                span { class: "count", "{vm.params.len()} params" }
+                span { class: "count", "{vm.param_count} params" }
             }
         }
     }
@@ -254,21 +254,19 @@ fn messages_body(vm: &ViewModel) -> Element {
 }
 
 fn params_body(vm: &ViewModel) -> Element {
-    let groups = group_params(vm.params.iter().cloned());
-
     rsx! {
-        if groups.is_empty() {
+        if vm.param_count == 0 {
             div { class: "empty",
                 "No parameters loaded. Press Request, or connect to request PARAM_LIST automatically."
             }
         }
-        for group in groups {
+        for group in vm.param_groups.iter() {
             div { class: "param-group", key: "{group.name}",
                 div { class: "param-group-title",
                     span { "{group.name}" }
                     span { class: "count", "{group.params.len()}" }
                 }
-                for param in group.params {
+                for param in group.params.iter() {
                     div { class: "list-row", key: "{param.name}",
                         span { "{param.name}" }
                         span {

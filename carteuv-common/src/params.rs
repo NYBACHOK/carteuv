@@ -1,18 +1,9 @@
-//! Parameter decoding and grouping helpers.
-
-use std::collections::BTreeMap;
+//! Parameter decoding, grouping helpers and request construction.
 
 use carteuv_core::ParamValue;
-use mavlink::{
-    dialects::ardupilotmega::{MavMessage, PARAM_REQUEST_LIST_DATA, PARAM_VALUE_DATA},
-    types::CharArray,
-};
+use mavlink::dialects::ardupilotmega::{MavMessage, PARAM_REQUEST_LIST_DATA, PARAM_VALUE_DATA};
 
-#[derive(Debug, Clone)]
-pub struct ParamGroup {
-    pub name: String,
-    pub params: Vec<ParamValue>,
-}
+use crate::text::{char_array, enum_label};
 
 #[must_use]
 pub fn parse_param_value(data: &PARAM_VALUE_DATA) -> Option<ParamValue> {
@@ -22,8 +13,11 @@ pub fn parse_param_value(data: &PARAM_VALUE_DATA) -> Option<ParamValue> {
         return None;
     }
 
+    let group = group_name(&name).to_owned();
+
     Some(ParamValue {
         name,
+        group,
         value: data.param_value,
         value_type: enum_label(&format!("{:?}", data.param_type), "MAV_PARAM_TYPE_"),
         index: data.param_index,
@@ -47,37 +41,9 @@ pub fn group_name(name: &str) -> &str {
 }
 
 #[must_use]
-pub fn group_params(params: impl IntoIterator<Item = ParamValue>) -> Vec<ParamGroup> {
-    let mut groups: BTreeMap<String, Vec<ParamValue>> = BTreeMap::new();
-
-    for param in params {
-        groups
-            .entry(group_name(&param.name).to_owned())
-            .or_default()
-            .push(param);
-    }
-
-    groups
-        .into_iter()
-        .map(|(name, params)| ParamGroup { name, params })
-        .collect()
-}
-
-#[must_use]
 pub fn param_request_list_message(target_system: u8, target_component: u8) -> MavMessage {
     MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA {
         target_system,
         target_component,
     })
-}
-
-fn char_array<const N: usize>(value: &CharArray<N>) -> String {
-    String::from_utf8_lossy(value.as_slice())
-        .trim_end_matches('\0')
-        .trim()
-        .to_owned()
-}
-
-fn enum_label(value: &str, prefix: &str) -> String {
-    value.strip_prefix(prefix).unwrap_or(value).to_owned()
 }
