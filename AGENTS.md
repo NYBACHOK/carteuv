@@ -58,6 +58,7 @@ feature.
 | `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
 | `carteuv-common/examples/sim.rs` | local MAVLink simulator |
 | `carteuv-ui/assets/style.css` | application stylesheet (`include_str!` from `style.rs`) |
+| `carteuv-ui/assets/icon.svg` | brand icon, also mirrored by the generated native window icon |
 | `carteuv-ui/src/viewport.rs` | native window-size hook and `MapResize` reporting |
 
 ## Build and verify
@@ -108,7 +109,9 @@ cargo run
 ```
 
 The simulator publishes on `udpout:127.0.0.1:14550`; the app auto-scans and
-connects. Set `CARTEUV_SIM_PORT` to use another local UDP port.
+connects. Set `CARTEUV_SIM_PORT` to use another local UDP port. Set
+`CARTEUV_CONNECTION=udpin:0.0.0.0:<port>` to start with an explicit connection
+and skip scanning; `CARTEUV_NO_AUTOSCAN=1` only skips the scan.
 
 ## Important implementation details
 
@@ -152,9 +155,11 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
 - Auto-scan binds candidate UDP ports in parallel and looks for a MAVLink
   frame; it then reconnects the real `udpin` socket.
 - The app sends a GCS heartbeat. Parameters are requested with
-  `PARAM_REQUEST_LIST`. The arm/disarm button sends
-  `MAV_CMD_COMPONENT_ARM_DISARM` via `COMMAND_LONG`; the UI state is updated
-  from the next heartbeat, not optimistically.
+  `PARAM_REQUEST_LIST` after the first heartbeat identifies the target
+  system/component. The arm/disarm button sends
+  `MAV_CMD_COMPONENT_ARM_DISARM` via `COMMAND_LONG`; the mode selector sends
+  `MAV_CMD_DO_SET_MODE`. UI state is updated from the next heartbeat, not
+  optimistically.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

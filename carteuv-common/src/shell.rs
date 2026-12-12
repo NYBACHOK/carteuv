@@ -9,7 +9,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use carteuv_core::{CarteuvApp, Event, ViewModel};
+use carteuv_core::{CarteuvApp, Event, UiEvent, ViewModel};
 use crux_core::Core;
 use tokio::{
     runtime::{Builder, Handle, Runtime},
@@ -76,7 +76,17 @@ impl Shell {
             }
         });
 
-        let _ = event_tx.try_send(Event::Init);
+        let connection = std::env::var_os("CARTEUV_CONNECTION")
+            .map(|value| value.to_string_lossy().into_owned());
+
+        if let Some(connection) = &connection {
+            let _ = event_tx.try_send(Event::Ui(UiEvent::ConnectionInputChanged(
+                connection.clone(),
+            )));
+        }
+
+        let auto_scan = connection.is_none() && std::env::var_os("CARTEUV_NO_AUTOSCAN").is_none();
+        let _ = event_tx.try_send(Event::Init { auto_scan });
 
         Self {
             events: event_tx,
@@ -179,6 +189,12 @@ impl EffectRunner {
                     let runner = self.clone();
                     self.handle.spawn(async move {
                         runner.link.set_armed(request.operation.arm).await;
+                    });
+                }
+                Effect::SetMode(request) => {
+                    let runner = self.clone();
+                    self.handle.spawn(async move {
+                        runner.link.set_mode(request.operation.mode).await;
                     });
                 }
                 Effect::FetchTiles(request) => {

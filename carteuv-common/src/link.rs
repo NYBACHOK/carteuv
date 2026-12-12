@@ -313,15 +313,23 @@ impl LinkManager {
             return;
         };
 
+        let target_system = self.system_id.load(Ordering::Relaxed);
+        let target_component = self.component_id.load(Ordering::Relaxed);
         let message = MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA {
-            target_system: self.system_id.load(Ordering::Relaxed),
-            target_component: self.component_id.load(Ordering::Relaxed),
+            target_system,
+            target_component,
         });
         let header = MavHeader {
             system_id: GCS_SYSTEM_ID,
             component_id: GCS_COMPONENT_ID,
             sequence: 0,
         };
+
+        tracing::debug!(
+            target_system,
+            target_component,
+            "requesting MAVLink parameter list"
+        );
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, "failed to request MAVLink parameters");
@@ -358,6 +366,40 @@ impl LinkManager {
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, arm, "failed to send arm/disarm command");
+        }
+    }
+
+    pub async fn set_mode(&self, mode: u32) {
+        let connection = {
+            let active = self.active.lock().await;
+            active.as_ref().map(|active| Arc::clone(&active.connection))
+        };
+        let Some(connection) = connection else {
+            return;
+        };
+
+        let message = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            target_system: self.system_id.load(Ordering::Relaxed),
+            target_component: self.component_id.load(Ordering::Relaxed),
+            command: MavCmd::MAV_CMD_DO_SET_MODE,
+            confirmation: 0,
+            // MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+            param1: 1.0,
+            param2: f32::from(u16::try_from(mode).unwrap_or(0)),
+            param3: 0.0,
+            param4: 0.0,
+            param5: 0.0,
+            param6: 0.0,
+            param7: 0.0,
+        });
+        let header = MavHeader {
+            system_id: GCS_SYSTEM_ID,
+            component_id: GCS_COMPONENT_ID,
+            sequence: 0,
+        };
+
+        if let Err(error) = connection.send(&header, &message).await {
+            tracing::warn!(error = ?error, mode, "failed to send set-mode command");
         }
     }
 }
@@ -538,10 +580,12 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
             }
         }
         MavMessage::HEARTBEAT(data) => {
+            let vehicle_type = enum_label(&format!("{:?}", data.mavtype), "MAV_TYPE_");
             let vehicle = VehicleInfo {
                 system_id: u8::try_from(header.system_id).unwrap_or(0),
                 component_id: header.component_id,
-                vehicle_type: enum_label(&format!("{:?}", data.mavtype), "MAV_TYPE_"),
+                mode_name: carteuv_core::flight_mode_label(&vehicle_type, data.custom_mode),
+                vehicle_type,
                 autopilot: enum_label(&format!("{:?}", data.autopilot), "MAV_AUTOPILOT_"),
                 armed: data
                     .base_mode

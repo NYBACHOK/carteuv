@@ -87,6 +87,342 @@ pub struct VehicleInfo {
     pub autopilot: String,
     pub armed: bool,
     pub custom_mode: u32,
+    pub mode_name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlightMode {
+    pub id: u32,
+    pub name: &'static str,
+}
+
+const COPTER_MODES: &[FlightMode] = &[
+    FlightMode {
+        id: 0,
+        name: "STABILIZE",
+    },
+    FlightMode {
+        id: 1,
+        name: "ACRO",
+    },
+    FlightMode {
+        id: 2,
+        name: "ALT_HOLD",
+    },
+    FlightMode {
+        id: 3,
+        name: "AUTO",
+    },
+    FlightMode {
+        id: 4,
+        name: "GUIDED",
+    },
+    FlightMode {
+        id: 5,
+        name: "LOITER",
+    },
+    FlightMode { id: 6, name: "RTL" },
+    FlightMode {
+        id: 7,
+        name: "CIRCLE",
+    },
+    FlightMode {
+        id: 9,
+        name: "LAND",
+    },
+    FlightMode {
+        id: 11,
+        name: "DRIFT",
+    },
+    FlightMode {
+        id: 13,
+        name: "SPORT",
+    },
+    FlightMode {
+        id: 14,
+        name: "FLIP",
+    },
+    FlightMode {
+        id: 15,
+        name: "AUTOTUNE",
+    },
+    FlightMode {
+        id: 16,
+        name: "POSHOLD",
+    },
+    FlightMode {
+        id: 17,
+        name: "BRAKE",
+    },
+    FlightMode {
+        id: 18,
+        name: "THROW",
+    },
+    FlightMode {
+        id: 19,
+        name: "AVOID_ADSB",
+    },
+    FlightMode {
+        id: 20,
+        name: "GUIDED_NOGPS",
+    },
+    FlightMode {
+        id: 21,
+        name: "SMART_RTL",
+    },
+    FlightMode {
+        id: 22,
+        name: "FLOWHOLD",
+    },
+    FlightMode {
+        id: 23,
+        name: "FOLLOW",
+    },
+    FlightMode {
+        id: 24,
+        name: "ZIGZAG",
+    },
+    FlightMode {
+        id: 25,
+        name: "SYSTEMID",
+    },
+    FlightMode {
+        id: 26,
+        name: "AUTOROTATE",
+    },
+    FlightMode {
+        id: 27,
+        name: "AUTO_RTL",
+    },
+];
+
+const PLANE_MODES: &[FlightMode] = &[
+    FlightMode {
+        id: 0,
+        name: "MANUAL",
+    },
+    FlightMode {
+        id: 1,
+        name: "CIRCLE",
+    },
+    FlightMode {
+        id: 2,
+        name: "STABILIZE",
+    },
+    FlightMode {
+        id: 3,
+        name: "TRAINING",
+    },
+    FlightMode {
+        id: 4,
+        name: "ACRO",
+    },
+    FlightMode {
+        id: 5,
+        name: "FBWA",
+    },
+    FlightMode {
+        id: 6,
+        name: "FBWB",
+    },
+    FlightMode {
+        id: 7,
+        name: "CRUISE",
+    },
+    FlightMode {
+        id: 8,
+        name: "AUTOTUNE",
+    },
+    FlightMode {
+        id: 10,
+        name: "AUTO",
+    },
+    FlightMode {
+        id: 11,
+        name: "RTL",
+    },
+    FlightMode {
+        id: 12,
+        name: "LOITER",
+    },
+    FlightMode {
+        id: 13,
+        name: "TAKEOFF",
+    },
+    FlightMode {
+        id: 14,
+        name: "AVOID_ADSB",
+    },
+    FlightMode {
+        id: 15,
+        name: "GUIDED",
+    },
+    FlightMode {
+        id: 16,
+        name: "INITIALISING",
+    },
+    FlightMode {
+        id: 17,
+        name: "QSTABILIZE",
+    },
+    FlightMode {
+        id: 18,
+        name: "QHOVER",
+    },
+    FlightMode {
+        id: 19,
+        name: "QLOITER",
+    },
+    FlightMode {
+        id: 20,
+        name: "QLAND",
+    },
+    FlightMode {
+        id: 21,
+        name: "QRTL",
+    },
+    FlightMode {
+        id: 22,
+        name: "QAUTOTUNE",
+    },
+    FlightMode {
+        id: 23,
+        name: "QACRO",
+    },
+    FlightMode {
+        id: 24,
+        name: "THERMAL",
+    },
+    FlightMode {
+        id: 25,
+        name: "LOITER_ALT_QLAND",
+    },
+];
+
+const ROVER_MODES: &[FlightMode] = &[
+    FlightMode {
+        id: 0,
+        name: "MANUAL",
+    },
+    FlightMode {
+        id: 1,
+        name: "ACRO",
+    },
+    FlightMode {
+        id: 3,
+        name: "STEERING",
+    },
+    FlightMode {
+        id: 4,
+        name: "HOLD",
+    },
+    FlightMode {
+        id: 5,
+        name: "LOITER",
+    },
+    FlightMode {
+        id: 6,
+        name: "FOLLOW",
+    },
+    FlightMode {
+        id: 7,
+        name: "SIMPLE",
+    },
+    FlightMode {
+        id: 8,
+        name: "DOCK",
+    },
+    FlightMode {
+        id: 9,
+        name: "CIRCLE",
+    },
+    FlightMode {
+        id: 10,
+        name: "AUTO",
+    },
+    FlightMode {
+        id: 11,
+        name: "RTL",
+    },
+    FlightMode {
+        id: 12,
+        name: "SMART_RTL",
+    },
+    FlightMode {
+        id: 15,
+        name: "GUIDED",
+    },
+    FlightMode {
+        id: 16,
+        name: "INITIALISING",
+    },
+];
+
+const SUB_MODES: &[FlightMode] = &[
+    FlightMode {
+        id: 0,
+        name: "STABILIZE",
+    },
+    FlightMode {
+        id: 1,
+        name: "ACRO",
+    },
+    FlightMode {
+        id: 2,
+        name: "ALT_HOLD",
+    },
+    FlightMode {
+        id: 3,
+        name: "AUTO",
+    },
+    FlightMode {
+        id: 4,
+        name: "GUIDED",
+    },
+    FlightMode {
+        id: 7,
+        name: "CIRCLE",
+    },
+    FlightMode {
+        id: 9,
+        name: "SURFACE",
+    },
+    FlightMode {
+        id: 16,
+        name: "POSHOLD",
+    },
+    FlightMode {
+        id: 19,
+        name: "MANUAL",
+    },
+    FlightMode {
+        id: 20,
+        name: "MOTOR_DETECT",
+    },
+];
+
+#[must_use]
+pub fn flight_modes_for(vehicle_type: &str) -> &'static [FlightMode] {
+    if vehicle_type.contains("FIXED_WING") || vehicle_type.contains("VTOL") {
+        PLANE_MODES
+    } else if vehicle_type.contains("ROVER") || vehicle_type.contains("BOAT") {
+        ROVER_MODES
+    } else if vehicle_type.contains("SUBMARINE") {
+        SUB_MODES
+    } else {
+        COPTER_MODES
+    }
+}
+
+#[must_use]
+pub fn flight_mode_label(vehicle_type: &str, custom_mode: u32) -> String {
+    flight_modes_for(vehicle_type)
+        .iter()
+        .find(|mode| mode.id == custom_mode)
+        .map_or_else(
+            || format!("MODE {custom_mode}"),
+            |mode| mode.name.to_owned(),
+        )
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -242,6 +578,8 @@ pub struct ConnectionModel {
     pub system_id: Option<u8>,
     pub component_id: Option<u8>,
     pub vehicle: Option<VehicleInfo>,
+    pub params_requested: bool,
+    pub mode_menu_open: bool,
 }
 
 impl Default for ConnectionModel {
@@ -254,6 +592,8 @@ impl Default for ConnectionModel {
             system_id: None,
             component_id: None,
             vehicle: None,
+            params_requested: false,
+            mode_menu_open: false,
         }
     }
 }

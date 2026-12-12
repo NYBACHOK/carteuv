@@ -44,6 +44,15 @@ impl Operation for ArmDisarmOperation {
 }
 
 #[derive(Debug, Clone)]
+pub struct SetModeOperation {
+    pub mode: u32,
+}
+
+impl Operation for SetModeOperation {
+    type Output = ();
+}
+
+#[derive(Debug, Clone)]
 pub struct SetForwardingOperation {
     pub targets: Vec<String>,
 }
@@ -70,7 +79,8 @@ impl Operation for FetchTilesOperation {
 /// * `Scan` reports through [`Event::ScanFinished`](crate::Event::ScanFinished).
 /// * `Connect` / `Disconnect` report through [`LinkEvent`](crate::LinkEvent).
 /// * `FetchTiles` reports through [`Event::TilesLoaded`](crate::Event::TilesLoaded).
-/// * `Render`, `RequestParams`, `SetForwarding` and `ArmDisarm` are best-effort actions.
+/// * `Render`, `RequestParams`, `SetForwarding`, `ArmDisarm` and `SetMode` are
+///   best-effort actions.
 #[crux_core::macros::effect]
 pub enum Effect {
     Render(RenderOperation),
@@ -81,4 +91,5 @@ pub enum Effect {
     SetForwarding(SetForwardingOperation),
     FetchTiles(FetchTilesOperation),
     ArmDisarm(ArmDisarmOperation),
+    SetMode(SetModeOperation),
 }

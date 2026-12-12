@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use carteuv_common::Shell;
-use carteuv_core::{Event, LinkPhase, UiEvent, ViewModel};
+use carteuv_core::{Event, LinkPhase, UiEvent, ViewModel, flight_modes_for};
 use dioxus::prelude::*;
 
 use crate::{
@@ -10,6 +10,8 @@ use crate::{
     style::APP_CSS,
     util::{bitrate, message_rate, phase_class},
 };
+
+const APP_ICON: &str = include_str!("../assets/icon.svg");
 
 #[component]
 pub fn Carteuv() -> Element {
@@ -92,8 +94,11 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
         header { class: "topbar",
             div { class: "topbar-row",
                 div { class: "brand",
-                    span { class: "brand-title", "CARTEUV" }
-                    span { class: "brand-sub", "MAVLINK GCS" }
+                    div { class: "brand-icon", dangerous_inner_html: APP_ICON }
+                    div { class: "brand-text",
+                        span { class: "brand-title", "CARTEUV" }
+                        span { class: "brand-sub", "MAVLINK GCS" }
+                    }
                 }
 
                 input {
@@ -149,6 +154,39 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                             move |_| shell.dispatch(Event::Ui(UiEvent::ToggleArmed))
                         },
                         if armed { "DISARM" } else { "ARM" }
+                    }
+                }
+
+                if phase == LinkPhase::Connected
+                    && let Some(vehicle) = &vm.connection.vehicle
+                {
+                    div { class: "mode-wrap",
+                        button {
+                            class: if vm.connection.mode_menu_open { "button primary mode-button" } else { "button mode-button" },
+                            title: "Change flight mode",
+                            onclick: {
+                                let shell = shell.clone();
+                                move |_| shell.dispatch(Event::Ui(UiEvent::ToggleModeMenu))
+                            },
+                            span { "{vehicle.mode_name}" }
+                            span { class: "mode-caret", "▾" }
+                        }
+                        if vm.connection.mode_menu_open {
+                            div { class: "mode-menu",
+                                for mode in flight_modes_for(&vehicle.vehicle_type) {
+                                    button {
+                                        key: "{mode.id}",
+                                        class: if mode.id == vehicle.custom_mode { "mode-item active" } else { "mode-item" },
+                                        onclick: {
+                                            let shell = shell.clone();
+                                            let mode_id = mode.id;
+                                            move |_| shell.dispatch(Event::Ui(UiEvent::SetMode { mode: mode_id }))
+                                        },
+                                        "{mode.name}"
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

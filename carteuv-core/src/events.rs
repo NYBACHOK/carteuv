@@ -12,7 +12,7 @@ use crate::model::{
 #[derive(Debug, Clone)]
 pub enum Event {
     /// Sent once when the shell has started.
-    Init,
+    Init { auto_scan: bool },
     /// Local UI interaction.
     Ui(UiEvent),
     /// Transport lifecycle update.
@@ -78,6 +78,9 @@ pub enum UiEvent {
     ProxyRemove(String),
 
     ToggleArmed,
+    ToggleModeMenu,
+    SetMode { mode: u32 },
+    ClearTrails,
 
     InspectorFilterChanged(String),
     InspectorPauseToggle,

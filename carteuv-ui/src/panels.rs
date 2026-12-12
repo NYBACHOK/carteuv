@@ -142,9 +142,9 @@ fn pane_controls(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
         }
         RightView::Messages => {
             rsx! {
-                span { class: "count", "{vm.statustexts.len()} messages" }
+                span { class: "count", "{vm.statustexts.len()}" }
                 if let LinkPhase::Connected = vm.connection.phase {
-                    span { class: "count", "live" }
+                    span { class: "live", "live" }
                 }
             }
         }

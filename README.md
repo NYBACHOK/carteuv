@@ -22,8 +22,10 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - filter, pause and clear;
   - select a message type to inspect its latest decoded values.
 - `STATUSTEXT` pane with severity and timestamp.
-- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values.
+- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
 - Arm/disarm toggle next to the connection status. It only appears when a vehicle heartbeat is present and sends `MAV_CMD_COMPONENT_ARM_DISARM`.
+- Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode.
+- Clear-all-trails button under the vehicle/GPS layer toggles.
 - MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
 - VSCode-like left and right activity bars. The right bar controls two independently selectable panes (inspector, messages, parameters) and can split or collapse them.
@@ -53,7 +55,15 @@ Run the local MAVLink simulator in another terminal:
 cargo run -p carteuv-common --example sim
 ```
 
-The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text and parameters on `udpout:127.0.0.1:14550`. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local UDP port, for example `CARTEUV_SIM_PORT=14600 cargo run -p carteuv-common --example sim`.
+The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text and parameters on `udpout:127.0.0.1:14550`. It also responds to arm/disarm and flight-mode commands. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local UDP port, for example `CARTEUV_SIM_PORT=14600 cargo run -p carteuv-common --example sim`.
+
+For an explicit connection without port scanning, set:
+
+```bash
+CARTEUV_CONNECTION=udpin:0.0.0.0:14600 cargo run
+```
+
+`CARTEUV_NO_AUTOSCAN=1` skips startup scanning while keeping the default connection input.
 
 ### Webview variant
 

@@ -14,7 +14,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -22,9 +22,9 @@ use std::{
 use mavlink::{
     AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
-        ATTITUDE_DATA, COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
-        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
-        MavModeFlag, MavState, MavType, PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
+        ATTITUDE_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA,
+        HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage, MavModeFlag, MavState, MavType,
+        PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
     },
     types::CharArray,
 };
@@ -43,22 +43,23 @@ async fn main() -> anyhow::Result<()> {
     let url = format!("udpout:127.0.0.1:{port}");
     let connection = Arc::new(mavlink::connect_async::<MavMessage>(&url).await?);
     let armed = Arc::new(AtomicBool::new(true));
+    let custom_mode = Arc::new(AtomicU32::new(3));
     let receive_connection = Arc::clone(&connection);
     let receive_armed = Arc::clone(&armed);
+    let receive_mode = Arc::clone(&custom_mode);
 
     tokio::spawn(async move {
         loop {
             match receive_connection.recv().await {
-                Ok((
-                    _header,
-                    MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
-                        command: MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-                        param1,
-                        ..
-                    }),
-                )) => {
-                    receive_armed.store(param1 > 0.5, Ordering::Relaxed);
-                }
+                Ok((_header, MavMessage::COMMAND_LONG(data))) => match data.command {
+                    MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
+                        receive_armed.store(data.param1 > 0.5, Ordering::Relaxed);
+                    }
+                    MavCmd::MAV_CMD_DO_SET_MODE => {
+                        receive_mode.store(data.param2 as u32, Ordering::Relaxed);
+                    }
+                    _ => {}
+                },
                 Ok(_) => {}
                 Err(error) => {
                     tracing::debug!(error = ?error, "simulator receive failed");
@@ -98,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
         };
         let messages = vec![
             MavMessage::HEARTBEAT(HEARTBEAT_DATA {
-                custom_mode: 0,
+                custom_mode: custom_mode.load(Ordering::Relaxed),
                 mavtype: MavType::MAV_TYPE_QUADROTOR,
                 autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
                 base_mode,

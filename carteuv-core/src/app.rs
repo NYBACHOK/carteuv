@@ -7,7 +7,7 @@ use crux_core::{Command, render::render};
 use crate::{
     effects::{
         ArmDisarmOperation, ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation,
-        RequestParamsOperation, ScanPortsOperation, SetForwardingOperation,
+        RequestParamsOperation, ScanPortsOperation, SetForwardingOperation, SetModeOperation,
     },
     events::{Event, LinkEvent, UiEvent},
     geo::{
@@ -15,7 +15,7 @@ use crate::{
     },
     model::{
         GeoPoint, GpsSample, InspectorView, LinkPhase, MapSource, MessageInfo, Model, Stats,
-        ViewModel,
+        ViewModel, flight_modes_for,
     },
 };
 
@@ -38,10 +38,15 @@ impl crux_core::App for CarteuvApp {
         let mut tiles_changed = false;
 
         match event {
-            Event::Init => {
-                model.connection.phase = LinkPhase::Scanning;
-                "Looking for a MAVLink stream…".clone_into(&mut model.connection.detail);
-                commands.push(scan_command());
+            Event::Init { auto_scan } => {
+                if auto_scan {
+                    model.connection.phase = LinkPhase::Scanning;
+                    "Looking for a MAVLink stream…".clone_into(&mut model.connection.detail);
+                    commands.push(scan_command());
+                } else {
+                    "Ready — enter a MAVLink address or press Connect"
+                        .clone_into(&mut model.connection.detail);
+                }
                 tiles_changed = true;
             }
             Event::Ui(ui) => match ui {
@@ -168,6 +173,11 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::ToggleGps2Trail => {
                     model.map.show_gps2 = !model.map.show_gps2;
                 }
+                UiEvent::ClearTrails => {
+                    model.map.vehicle_trail.clear();
+                    model.map.gps1_trail.clear();
+                    model.map.gps2_trail.clear();
+                }
 
                 UiEvent::ProxyInputChanged(value) => {
                     model.proxy_input = value;
@@ -194,6 +204,25 @@ impl crux_core::App for CarteuvApp {
                                 arm: !vehicle.armed,
                             })
                             .into();
+                        commands.push(command);
+                    }
+                }
+                UiEvent::ToggleModeMenu => {
+                    model.connection.mode_menu_open = model.connection.phase
+                        == LinkPhase::Connected
+                        && model.connection.vehicle.is_some()
+                        && !model.connection.mode_menu_open;
+                }
+                UiEvent::SetMode { mode } => {
+                    model.connection.mode_menu_open = false;
+                    if model.connection.phase == LinkPhase::Connected
+                        && let Some(vehicle) = &model.connection.vehicle
+                        && flight_modes_for(&vehicle.vehicle_type)
+                            .iter()
+                            .any(|candidate| candidate.id == mode)
+                    {
+                        let command: Command<Effect, Event> =
+                            Command::notify_shell(SetModeOperation { mode }).into();
                         commands.push(command);
                     }
                 }
@@ -238,6 +267,8 @@ impl crux_core::App for CarteuvApp {
                     model.connection.system_id = None;
                     model.connection.component_id = None;
                     model.connection.vehicle = None;
+                    model.connection.params_requested = false;
+                    model.connection.mode_menu_open = false;
                     model.connection.detail = format!("Connecting to {url}…");
                 }
                 LinkEvent::Connected {
@@ -250,10 +281,9 @@ impl crux_core::App for CarteuvApp {
                     model.connection.system_id = Some(system_id);
                     model.connection.component_id = Some(component_id);
                     model.connection.detail = format!("Connected to {url}");
+                    model.connection.params_requested = false;
+                    model.connection.mode_menu_open = false;
                     model.stats = Stats::default();
-                    let command: Command<Effect, Event> =
-                        Command::notify_shell(RequestParamsOperation).into();
-                    commands.push(command);
                 }
                 LinkEvent::Disconnected => {
                     model.connection.phase = LinkPhase::Disconnected;
@@ -261,12 +291,16 @@ impl crux_core::App for CarteuvApp {
                     model.connection.system_id = None;
                     model.connection.component_id = None;
                     model.connection.vehicle = None;
+                    model.connection.params_requested = false;
+                    model.connection.mode_menu_open = false;
                     model.stats = Stats::default();
                 }
                 LinkEvent::Error(error) => {
                     model.connection.phase = LinkPhase::Error;
                     model.connection.detail = error;
                     model.connection.vehicle = None;
+                    model.connection.params_requested = false;
+                    model.connection.mode_menu_open = false;
                     model.stats = Stats::default();
                 }
             },
@@ -312,10 +346,18 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::StatusText(mut status) => {
-                status.id = model.next_statustext_id;
-                model.next_statustext_id = model.next_statustext_id.wrapping_add(1);
-                model.statustexts.insert(0, status);
-                model.statustexts.truncate(MAX_STATUSTEXTS);
+                let duplicate = model.statustexts.first().is_some_and(|last| {
+                    last.text == status.text
+                        && last.severity == status.severity
+                        && last.timestamp == status.timestamp
+                });
+
+                if !duplicate {
+                    status.id = model.next_statustext_id;
+                    model.next_statustext_id = model.next_statustext_id.wrapping_add(1);
+                    model.statustexts.insert(0, status);
+                    model.statustexts.truncate(MAX_STATUSTEXTS);
+                }
             }
             Event::Param(param) => {
                 model.params.insert(param.name.clone(), param);
@@ -324,6 +366,13 @@ impl crux_core::App for CarteuvApp {
                 model.connection.system_id = Some(info.system_id);
                 model.connection.component_id = Some(info.component_id);
                 model.connection.vehicle = Some(info);
+
+                if !model.connection.params_requested {
+                    model.connection.params_requested = true;
+                    let command: Command<Effect, Event> =
+                        Command::notify_shell(RequestParamsOperation).into();
+                    commands.push(command);
+                }
             }
             Event::Stats(stats) => {
                 model.stats = stats;

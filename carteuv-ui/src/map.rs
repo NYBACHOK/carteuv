@@ -283,6 +283,15 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                     span { class: "layer-dot", style: "background:#f59e0b;" }
                     "GPS2"
                 }
+                button {
+                    class: "layer clear-trails",
+                    title: "Clear the vehicle, GPS1 and GPS2 trails",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ClearTrails))
+                    },
+                    "Clear trails"
+                }
             }
 
             if !map.has_position {
