@@ -482,29 +482,19 @@ body {
   min-width: 0;
   min-height: 0;
 }
-.video-panel {
-  flex: 0 0 360px;
-  width: 360px;
-  min-width: 360px;
-  max-width: 360px;
-  display: flex;
-  background: #05080d;
-  border-right: 1px solid #1f2937;
-  overflow: hidden;
-}
-.video-panel.fill {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  max-width: none;
-  border-right: none;
-}
-.video-content {
-  flex: 1;
-  display: flex;
+.main-area.split {
   flex-direction: column;
+}
+.main-area.split .map {
+  border-bottom: 2px solid #1f2937;
+}
+.video-panel {
+  flex: 1;
+  display: flex;
   min-width: 0;
-  width: 100%;
+  min-height: 0;
+  background: #05080d;
+  overflow: hidden;
 }
 .video-source {
   display: flex;
@@ -584,26 +574,14 @@ body {
   max-height: 100%;
   object-fit: contain;
 }
-.video-overlay {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 6px;
-  padding: 5px 7px;
-  border-radius: 4px;
-  background: #0b1220dd;
-  color: #e2e8f0;
-  font-size: 10px;
-  overflow-wrap: anywhere;
-}
-.video-overlay.error {
-  color: #f87171;
-}
 .video-placeholder {
   color: #64748b;
   font-size: 11px;
   padding: 12px;
   text-align: center;
+}
+.video-placeholder.error {
+  color: #f87171;
 }
 .bar.left {
   justify-content: space-between;

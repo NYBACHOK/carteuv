@@ -190,8 +190,8 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   by selecting a tab: the Start button sends a `VideoOperation` effect, and Stop
   sends `VideoStopOperation`. The shell replaces that channel's pipeline,
   re-encodes frames as JPEG data URLs and sends `VideoFrame` events. Running
-  cameras are stacked vertically in the video pane; the main view shows video
-  or map full-width, or both side by side horizontally
+  cameras are stacked vertically in the video pane; the main view shows the
+  video or map full-height, or the map on top and video below in split mode
   (`MainPane`/`MainViewModel`). There is no audio path and no bundled GStreamer
   runtime.
 - Forwarding re-encodes decoded messages with the original header to each

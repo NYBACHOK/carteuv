@@ -40,17 +40,17 @@ pub fn Carteuv() -> Element {
             TopBar { vm: vm.clone() }
             div { class: "workspace",
                 LeftBar { vm: vm.clone() }
-                div { class: "main-area",
+                div { class: if vm.main_view.split { "main-area split" } else { "main-area" },
                     if vm.main_view.split {
-                        VideoPanel { vm: vm.clone() }
                         MapPanel { vm: vm.clone() }
+                        VideoPanel { vm: vm.clone() }
                     } else if vm.main_view.selected == MainPane::Video {
                         VideoPanel { vm: vm.clone() }
                     } else {
                         MapPanel { vm: vm.clone() }
                     }
                 }
-                RightPanel { vm }
+                RightPanel { vm: vm.clone() }
             }
         }
     }
@@ -287,8 +287,8 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 #[component]
 fn LeftBar(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
-    let video_active = vm.main_view.selected == MainPane::Video;
-    let map_active = vm.main_view.selected == MainPane::Map;
+    let video_active = !vm.main_view.split && vm.main_view.selected == MainPane::Video;
+    let map_active = !vm.main_view.split && vm.main_view.selected == MainPane::Map;
     let split_label = if vm.main_view.split { "ONE" } else { "SPLIT" };
     let split_title = if vm.main_view.split {
         "Collapse to a single main view"

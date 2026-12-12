@@ -14,10 +14,9 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
         .iter()
         .filter(|camera| camera.running)
         .collect::<Vec<_>>();
-    let fill = !vm.main_view.split;
 
     rsx! {
-        aside { class: if fill { "video-panel fill" } else { "video-panel" },
+        aside { class: "video-panel",
             div { class: "pane video-pane single",
                 div { class: "pane-header",
                     span { class: "pane-title", "VIDEO" }

@@ -8,6 +8,7 @@ pub mod scan;
 pub mod shell;
 mod text;
 pub mod tiles;
+#[cfg(feature = "video")]
 pub mod video;
 
 pub use shell::Shell;

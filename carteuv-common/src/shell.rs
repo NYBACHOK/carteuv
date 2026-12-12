@@ -19,7 +19,9 @@ use tokio::{
     },
 };
 
-use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient, video::VideoClient};
+#[cfg(feature = "video")]
+use crate::video::VideoClient;
+use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient};
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 
@@ -56,6 +58,7 @@ impl Shell {
             handle: handle.clone(),
             link: LinkManager::new(event_tx.clone(), handle.clone()),
             tiles: TileClient::new(event_tx.clone(), handle.clone()),
+            #[cfg(feature = "video")]
             video: VideoClient::start(&event_tx, &handle),
         };
 
@@ -139,6 +142,7 @@ struct EffectRunner {
     handle: Handle,
     link: LinkManager,
     tiles: TileClient,
+    #[cfg(feature = "video")]
     video: Arc<VideoClient>,
 }
 
@@ -208,11 +212,17 @@ impl EffectRunner {
                     self.tiles.fetch(request.operation.tiles);
                 }
                 Effect::Video(request) => {
+                    #[cfg(feature = "video")]
                     self.video
                         .set_source(request.operation.channel, &request.operation.source);
+                    #[cfg(not(feature = "video"))]
+                    let _ = request;
                 }
                 Effect::VideoStop(request) => {
+                    #[cfg(feature = "video")]
                     self.video.stop(request.operation.channel);
+                    #[cfg(not(feature = "video"))]
+                    let _ = request;
                 }
             }
         }

@@ -9,8 +9,8 @@ description = "MAVLink ground control station with map, telemetry, parameters an
 
 [features]
 default = ["native"]
-native = ["dep:dioxus-native"]
-webview = ["dioxus/desktop"]
+native = ["dep:dioxus-native", "carteuv-common/video"]
+webview = ["dioxus/desktop", "carteuv-common/video"]
 
 [dependencies]
 carteuv-common.workspace = true
@@ -48,7 +48,7 @@ minimum-system-version = "11.0"
 
 [package.metadata.deb]
 name = "carteuv"
-maintainer = "CarteUV <carteuv@local>"
+maintainer = "CarteUV <maintainers@carteuv.dev>"
 copyright = "2026, CarteUV"
 extended-description = "A small MAVLink ground control station with a map, vehicle and GPS trails, mission display, MAVLink inspector, parameters, battery status and GStreamer video panels."
 depends = "$auto, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav, libvulkan1, libegl1, libgl1"
@@ -85,11 +85,11 @@ assets = [
 ]
 
 [package.metadata.generate-rpm.requires]
-gstreamer1 = "*"
-"gstreamer1-plugins-base" = "*"
-"gstreamer1-plugins-good" = "*"
-"gstreamer1-plugin-libav" = "*"
-vulkan-loader = "*"
+gstreamer1 = ">= 1.20"
+"gstreamer1-plugins-base" = ">= 1.20"
+"gstreamer1-plugins-good" = ">= 1.20"
+"gstreamer1-plugin-libav" = ">= 1.20"
+vulkan-loader = ">= 1.2"
 
 [lints]
 workspace = true

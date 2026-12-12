@@ -285,11 +285,23 @@ impl crux_core::App for CarteuvApp {
                     model.video_editing = channel;
                 }
                 UiEvent::VideoSourceChanged { channel, url } => {
-                    model.video.sources[channel.index()].url = url;
+                    let source = &mut model.video.sources[channel.index()];
+                    source.url.clear();
+                    source.url.push_str(url.trim());
                 }
                 UiEvent::VideoCodecToggle(channel) => {
-                    let source = &mut model.video.sources[channel.index()];
+                    let index = channel.index();
+                    let source = &mut model.video.sources[index];
                     source.codec = source.codec.toggled();
+
+                    if model.video.running[index] {
+                        model.video.frames[index] = None;
+                        model.video.errors[index] = None;
+                        let source = model.video.sources[index].clone();
+                        let command: Command<Effect, Event> =
+                            Command::notify_shell(VideoOperation { channel, source }).into();
+                        commands.push(command);
+                    }
                 }
                 UiEvent::VideoStart(channel) => {
                     let index = channel.index();
@@ -434,13 +446,14 @@ impl crux_core::App for CarteuvApp {
             }
             Event::VideoFrame(frame) => {
                 let index = frame.channel.index();
+                let visible = model.main_view.split || model.main_view.selected == MainPane::Video;
 
-                if model.video.running[index]
-                    && (model.main_view.split || model.main_view.selected == MainPane::Video)
-                {
-                    model.video.errors[index] = None;
-                    model.video.frames[index] = Some(frame);
+                if !model.video.running[index] || !visible {
+                    return Command::done();
                 }
+
+                model.video.errors[index] = None;
+                model.video.frames[index] = Some(frame);
             }
             Event::VideoError { channel, error } => {
                 let index = channel.index();

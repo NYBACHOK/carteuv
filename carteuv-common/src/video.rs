@@ -9,10 +9,7 @@
 //! effect. Each feed gets one automatic retry after a pipeline error.
 
 use std::{
-    sync::{
-        Arc, Mutex, MutexGuard, Weak,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard, Weak},
     time::Duration,
 };
 
@@ -31,13 +28,17 @@ const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 const JPEG_QUALITY: i32 = 70;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
+struct ChannelState {
+    pipeline: Option<gstreamer::Pipeline>,
+    source: VideoSourceConfig,
+    generation: u64,
+}
+
 /// Owns the running `GStreamer` pipelines for the lifetime of the shell.
 pub struct VideoClient {
     events: mpsc::Sender<Event>,
     handle: Handle,
-    pipelines: Mutex<[Option<gstreamer::Pipeline>; VideoChannel::ALL.len()]>,
-    sources: Mutex<[VideoSourceConfig; VideoChannel::ALL.len()]>,
-    generations: [AtomicU64; VideoChannel::ALL.len()],
+    channels: Mutex<[ChannelState; VideoChannel::ALL.len()]>,
 }
 
 impl VideoClient {
@@ -47,18 +48,19 @@ impl VideoClient {
         let client = Arc::new(Self {
             events: events.clone(),
             handle: handle.clone(),
-            pipelines: Mutex::new(std::array::from_fn(|_| None)),
-            sources: Mutex::new(std::array::from_fn(|index| {
-                carteuv_core::default_video_source(VideoChannel::from_index(index))
+            channels: Mutex::new(std::array::from_fn(|index| ChannelState {
+                pipeline: None,
+                source: carteuv_core::default_video_source(VideoChannel::from_index(index)),
+                generation: 0,
             })),
-            generations: std::array::from_fn(|_| AtomicU64::new(0)),
         });
 
         if let Err(error) = gstreamer::init() {
             let message = format!("failed to initialise GStreamer: {error}");
             warn!("{message}");
-            send_error(events, VideoChannel::One, message.clone());
-            send_error(events, VideoChannel::Two, message);
+            for channel in VideoChannel::ALL {
+                send_error(events, channel, message.clone());
+            }
         }
 
         client
@@ -72,10 +74,15 @@ impl VideoClient {
     /// Stop the pipeline for one channel.
     pub fn stop(&self, channel: VideoChannel) {
         let index = channel.index();
-        self.generations[index].fetch_add(1, Ordering::Relaxed);
+        let previous = {
+            let mut channels = self.lock_channels();
+            let state = &mut channels[index];
+            state.generation = state.generation.wrapping_add(1);
+            state.pipeline.take()
+        };
 
-        if let Some(pipeline) = self.lock_pipelines()[index].take() {
-            let _ = pipeline.set_state(gstreamer::State::Null);
+        if let Some(previous) = previous {
+            let _ = previous.set_state(gstreamer::State::Null);
         }
     }
 
@@ -86,13 +93,54 @@ impl VideoClient {
         retry: bool,
     ) {
         let index = channel.index();
-        let generation = self.generations[index].fetch_add(1, Ordering::Relaxed) + 1;
-        self.lock_sources()[index] = source.clone();
+        let (previous, generation) = {
+            let mut channels = self.lock_channels();
+            let state = &mut channels[index];
+            state.generation = state.generation.wrapping_add(1);
+            state.source = source.clone();
+            (state.pipeline.take(), state.generation)
+        };
 
-        let previous = self.lock_pipelines()[index].take();
         if let Some(previous) = previous {
             let _ = previous.set_state(gstreamer::State::Null);
         }
+
+        self.start_and_store(channel, source, generation, retry);
+    }
+
+    fn restart_after_error(self: &Arc<Self>, channel: VideoChannel, generation: u64) {
+        let index = channel.index();
+        let (source, previous, next_generation) = {
+            let mut channels = self.lock_channels();
+            let state = &mut channels[index];
+
+            if state.generation != generation {
+                return;
+            }
+
+            state.generation = state.generation.wrapping_add(1);
+            (
+                state.source.clone(),
+                state.pipeline.take(),
+                state.generation,
+            )
+        };
+
+        if let Some(previous) = previous {
+            let _ = previous.set_state(gstreamer::State::Null);
+        }
+
+        self.start_and_store(channel, &source, next_generation, false);
+    }
+
+    fn start_and_store(
+        self: &Arc<Self>,
+        channel: VideoChannel,
+        source: &VideoSourceConfig,
+        generation: u64,
+        retry: bool,
+    ) {
+        let index = channel.index();
 
         match start_pipeline(
             self.events.clone(),
@@ -104,7 +152,15 @@ impl VideoClient {
             Arc::downgrade(self),
         ) {
             Ok(pipeline) => {
-                self.lock_pipelines()[index] = Some(pipeline);
+                let mut channels = self.lock_channels();
+                let state = &mut channels[index];
+
+                if state.generation == generation {
+                    state.pipeline = Some(pipeline);
+                } else {
+                    drop(channels);
+                    let _ = pipeline.set_state(gstreamer::State::Null);
+                }
             }
             Err(error) => {
                 let error = redact_credentials(&format!("{error:#}"));
@@ -117,18 +173,9 @@ impl VideoClient {
         }
     }
 
-    fn lock_pipelines(
-        &self,
-    ) -> MutexGuard<'_, [Option<gstreamer::Pipeline>; VideoChannel::ALL.len()]> {
-        match self.pipelines.lock() {
-            Ok(pipelines) => pipelines,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-
-    fn lock_sources(&self) -> MutexGuard<'_, [VideoSourceConfig; VideoChannel::ALL.len()]> {
-        match self.sources.lock() {
-            Ok(sources) => sources,
+    fn lock_channels(&self) -> MutexGuard<'_, [ChannelState; VideoChannel::ALL.len()]> {
+        match self.channels.lock() {
+            Ok(channels) => channels,
             Err(poisoned) => poisoned.into_inner(),
         }
     }
@@ -136,7 +183,15 @@ impl VideoClient {
 
 impl Drop for VideoClient {
     fn drop(&mut self) {
-        for pipeline in self.lock_pipelines().iter().flatten() {
+        let pipelines = {
+            let mut channels = self.lock_channels();
+            channels
+                .iter_mut()
+                .filter_map(|state| state.pipeline.take())
+                .collect::<Vec<_>>()
+        };
+
+        for pipeline in pipelines {
             let _ = pipeline.set_state(gstreamer::State::Null);
         }
     }
@@ -213,23 +268,17 @@ fn start_pipeline(
     }
 
     watch_bus(
-        handle,
-        events,
-        channel,
-        &pipeline,
-        source.clone(),
-        generation,
-        retry,
-        client,
+        handle, events, channel, &pipeline, generation, retry, client,
     );
 
     Ok(pipeline)
 }
 
 fn pipeline_description(source: &VideoSourceConfig) -> anyhow::Result<String> {
-    let input = rtsp_url(&source.url).map_or_else(
+    let url = source.url.trim();
+    let input = rtsp_url(url).map_or_else(
         || {
-            parse_udp_url(&source.url)
+            parse_udp_url(url)
                 .map(|(host, port)| {
                     let address = host
                         .as_deref()
@@ -265,9 +314,9 @@ fn pipeline_description(source: &VideoSourceConfig) -> anyhow::Result<String> {
 }
 
 fn rtsp_url(url: &str) -> Option<&str> {
-    let (scheme, rest) = url.split_once("://")?;
+    let (scheme, _) = url.split_once("://")?;
 
-    scheme.eq_ignore_ascii_case("rtsp").then_some(rest)
+    scheme.eq_ignore_ascii_case("rtsp").then_some(url)
 }
 
 fn encoding_name(codec: VideoCodec) -> &'static str {
@@ -282,6 +331,7 @@ fn escape_location(value: &str) -> String {
 }
 
 fn parse_udp_url(url: &str) -> Option<(Option<String>, u16)> {
+    let url = url.trim();
     let (scheme, rest) = url.split_once("://")?;
 
     if !scheme.eq_ignore_ascii_case("udp") {
@@ -334,11 +384,13 @@ fn redact_credentials(input: &str) -> String {
 
         if let Some(at) = tail.find('@') {
             let (userinfo, suffix) = tail.split_at(at);
-            if !userinfo.contains([' ', '"', '\n', '\r']) {
-                output.push_str("***");
-                rest = suffix;
-                continue;
-            }
+            let keep = userinfo
+                .rfind([' ', '"', '\n', '\r'])
+                .map_or(0, |position| position + 1);
+            output.push_str(&userinfo[..keep]);
+            output.push_str("***");
+            rest = suffix;
+            continue;
         }
 
         rest = tail;
@@ -354,7 +406,6 @@ fn watch_bus(
     events: mpsc::Sender<Event>,
     channel: VideoChannel,
     pipeline: &gstreamer::Pipeline,
-    source: VideoSourceConfig,
     generation: u64,
     retry: bool,
     client: Weak<VideoClient>,
@@ -381,7 +432,7 @@ fn watch_bus(
                             error: text,
                         })
                         .await;
-                    retry_pipeline(&task_handle, channel, &source, generation, retry, &client);
+                    retry_pipeline(&task_handle, channel, generation, retry, &client);
                     break;
                 }
                 gstreamer::MessageView::Eos(_) => {
@@ -391,7 +442,7 @@ fn watch_bus(
                             error: "Video stream ended".to_owned(),
                         })
                         .await;
-                    retry_pipeline(&task_handle, channel, &source, generation, retry, &client);
+                    retry_pipeline(&task_handle, channel, generation, retry, &client);
                     break;
                 }
                 _ => {}
@@ -403,7 +454,6 @@ fn watch_bus(
 fn retry_pipeline(
     handle: &Handle,
     channel: VideoChannel,
-    source: &VideoSourceConfig,
     generation: u64,
     retry: bool,
     client: &Weak<VideoClient>,
@@ -415,13 +465,9 @@ fn retry_pipeline(
     let Some(client) = client.upgrade() else {
         return;
     };
-    let source = source.clone();
     handle.clone().spawn(async move {
         time::sleep(RETRY_DELAY).await;
-
-        if client.generations[channel.index()].load(Ordering::Relaxed) == generation {
-            client.apply_source(channel, &source, false);
-        }
+        client.restart_after_error(channel, generation);
     });
 }
 

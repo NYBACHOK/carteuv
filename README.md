@@ -17,7 +17,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - Esri World Imagery satellite tiles
 - Vehicle trail from `GLOBAL_POSITION_INT`, plus separate GPS1 (`GPS_RAW_INT`) and GPS2 (`GPS2_RAW`) trails.
 - Mission display: mission items are fetched with `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT` and drawn as numbered waypoints with an optional line between them.
-- GStreamer video on the left of the map. The **VID** tab opens the video view on request; **SPLIT** shows video and map side by side horizontally (not stacked), while **ONE** shows the selected tab full-width.
+- GStreamer video below the map. The **VID** tab opens the video view on request; **SPLIT** shows the map on top and video below (horizontal divider), while **ONE** shows the selected tab full-height.
 - Two camera tabs (`CAM1`, `CAM2`), each with its own editable RTSP or UDP/RTP source, H.264/H.265 selector, and **Start/Restart/Stop** buttons. Both default to local RTSP, and no pipeline starts until you press Start. If both cameras are running they are stacked vertically inside the video pane.
 - Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch. Waypoints and the mission path can be hidden independently, as can each trail.
 - QGC-style MAVLink inspector:
@@ -73,8 +73,8 @@ CARTEUV_CONNECTION=udpin:0.0.0.0:14600 cargo run
 ### Video
 
 The left video view is driven by GStreamer. Open it with the **VID** tab or use
-**SPLIT** to display video and map side by side horizontally. Each camera tab
-has an editable source field:
+**SPLIT** to display the map on top and video below, separated by a horizontal
+divider. Each camera tab has an editable source field:
 
 - `rtsp://127.0.0.1:8554/cam1` (CAM1 default)
 - `rtsp://127.0.0.1:8554/cam2` (CAM2 default)
@@ -131,7 +131,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - **Vehicle / GPS1 / GPS2** show or hide each trail.
 - **Waypoints / Mission path** show or hide mission waypoints and the line between them independently.
 - Parameter group headers fold and expand their parameter list.
-- The left **VID / MAP** tabs select the full-width main view; **SPLIT/ONE** toggles the horizontal video + map split.
+- The left **VID / MAP** tabs select the full-height main view; **SPLIT/ONE** toggles the horizontal map-above-video split.
 - **CAM1 / CAM2** select a camera tab; edit its URL, choose H.264/H.265 and press **Start** (or **Restart** / **Stop**). Running cameras are stacked vertically.
 - The right activity bar selects the top and bottom pane views; the bottom **SPLIT/ONE** button toggles the two-pane layout.
 
