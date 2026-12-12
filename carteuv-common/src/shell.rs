@@ -212,17 +212,39 @@ impl EffectRunner {
                     self.tiles.fetch(request.operation.tiles);
                 }
                 Effect::Video(request) => {
+                    let channel = request.operation.channel;
+                    let source = request.operation.source;
+
                     #[cfg(feature = "video")]
-                    self.video
-                        .set_source(request.operation.channel, &request.operation.source);
+                    {
+                        let video = Arc::clone(&self.video);
+                        self.handle
+                            .spawn_blocking(move || video.set_source(channel, &source));
+                    }
                     #[cfg(not(feature = "video"))]
-                    let _ = request;
+                    {
+                        let _ = source;
+                        let _ = self.events.try_send(Event::VideoError {
+                            channel,
+                            error: "this build has no video support".to_owned(),
+                        });
+                    }
                 }
                 Effect::VideoStop(request) => {
+                    let channel = request.operation.channel;
+
                     #[cfg(feature = "video")]
-                    self.video.stop(request.operation.channel);
+                    {
+                        let video = Arc::clone(&self.video);
+                        self.handle.spawn_blocking(move || video.stop(channel));
+                    }
                     #[cfg(not(feature = "video"))]
-                    let _ = request;
+                    {
+                        let _ = self.events.try_send(Event::VideoError {
+                            channel,
+                            error: "this build has no video support".to_owned(),
+                        });
+                    }
                 }
             }
         }

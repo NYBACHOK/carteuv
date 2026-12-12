@@ -15,14 +15,19 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     let map = &vm.map;
     let drag_last = use_hook(|| Rc::new(RefCell::new(None::<(f64, f64)>)));
     let map_size = viewport::use_map_size();
+    let split = vm.main_view.split;
 
-    use_effect({
+    use_effect(use_reactive((&split,), {
         let shell = shell.clone();
-        move || {
+        move |(split,)| {
             let (width, height) = map_size();
-            shell.dispatch(Event::Ui(UiEvent::MapResize { width, height }));
+            let height = if split { (height - 2.0) * 0.5 } else { height };
+            shell.dispatch(Event::Ui(UiEvent::MapResize {
+                width,
+                height: height.max(1.0),
+            }));
         }
-    });
+    }));
 
     let view_box = format!("0 0 {:.1} {:.1}", map.width, map.height);
 

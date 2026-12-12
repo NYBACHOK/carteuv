@@ -293,8 +293,12 @@ impl crux_core::App for CarteuvApp {
                     let index = channel.index();
                     let source = &mut model.video.sources[index];
                     source.codec = source.codec.toggled();
+                    let udp = source
+                        .url
+                        .split_once("://")
+                        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("udp"));
 
-                    if model.video.running[index] {
+                    if model.video.running[index] && udp {
                         model.video.frames[index] = None;
                         model.video.errors[index] = None;
                         let source = model.video.sources[index].clone();

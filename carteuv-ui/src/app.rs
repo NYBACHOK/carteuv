@@ -287,13 +287,18 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 #[component]
 fn LeftBar(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
-    let video_active = !vm.main_view.split && vm.main_view.selected == MainPane::Video;
-    let map_active = !vm.main_view.split && vm.main_view.selected == MainPane::Map;
+    let video_active = vm.main_view.selected == MainPane::Video;
+    let map_active = vm.main_view.selected == MainPane::Map;
+    let split_class = if vm.main_view.split {
+        "bar-btn split active"
+    } else {
+        "bar-btn split"
+    };
     let split_label = if vm.main_view.split { "ONE" } else { "SPLIT" };
     let split_title = if vm.main_view.split {
         "Collapse to a single main view"
     } else {
-        "Show video and map side by side"
+        "Show the map above the video"
     };
 
     rsx! {
@@ -321,7 +326,7 @@ fn LeftBar(vm: Arc<ViewModel>) -> Element {
 
             div { class: "bar-group",
                 button {
-                    class: "bar-btn split",
+                    class: "{split_class}",
                     title: "{split_title}",
                     onclick: {
                         let shell = shell.clone();

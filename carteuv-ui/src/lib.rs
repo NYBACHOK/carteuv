@@ -28,7 +28,7 @@ pub fn run() {
             .with_title("CarteUV — MAVLink GCS")
             .with_window_icon(app_icon())
             .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0))
-            .with_min_surface_size(dioxus_native::LogicalSize::new(1280.0, 720.0));
+            .with_min_surface_size(dioxus_native::LogicalSize::new(960.0, 600.0));
         let config = dioxus_native::Config::new().with_window_attributes(attributes);
         dioxus_native::launch_cfg(Carteuv, vec![], vec![Box::new(config)]);
     }

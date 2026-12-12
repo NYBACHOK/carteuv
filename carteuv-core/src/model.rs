@@ -920,7 +920,7 @@ impl VideoChannel {
 
     #[must_use]
     pub fn from_index(index: usize) -> Self {
-        if index == 1 { Self::Two } else { Self::One }
+        Self::ALL.get(index).copied().unwrap_or_default()
     }
 }
 

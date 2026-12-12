@@ -13,7 +13,7 @@ native = ["dep:dioxus-native", "carteuv-common/video"]
 webview = ["dioxus/desktop", "carteuv-common/video"]
 
 [dependencies]
-carteuv-common.workspace = true
+carteuv-common = { workspace = true, default-features = false }
 carteuv-core.workspace = true
 dioxus.workspace = true
 dioxus-native = { workspace = true, optional = true }

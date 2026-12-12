@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [features]
-default = ["video"]
+default = []
 video = ["dep:gstreamer", "dep:gstreamer-app"]
 
 [dependencies]

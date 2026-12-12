@@ -83,7 +83,7 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
                 div { class: "video-previews",
                     if running.is_empty() {
                         div { class: "video-placeholder",
-                            "No camera running. Choose CAM1 or CAM2 and press Start."
+                            "No camera running. Select a channel and press Start."
                         }
                     } else {
                         for camera in running {
@@ -127,9 +127,9 @@ fn camera_preview(camera: &VideoPaneView) -> Element {
     }
 }
 
-fn channel_button(active: VideoChannel, channel: VideoChannel, shell: &Shell) -> Element {
+fn channel_button(editing: VideoChannel, channel: VideoChannel, shell: &Shell) -> Element {
     let shell = shell.clone();
-    let active = channel == active;
+    let active = channel == editing;
     let title = format!("Edit {}", channel.label());
 
     rsx! {

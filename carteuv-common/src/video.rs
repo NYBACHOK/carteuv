@@ -18,18 +18,19 @@ use carteuv_core::{Event, VideoChannel, VideoCodec, VideoFrame, VideoSourceConfi
 use futures::StreamExt;
 use gstreamer::{glib::object::Cast, prelude::*};
 use gstreamer_app::{AppSink, AppSinkCallbacks};
-use tokio::{runtime::Handle, sync::mpsc, time};
+use tokio::{runtime::Handle, sync::mpsc, task::JoinHandle, time};
 use tracing::{debug, info, warn};
 
 const VIDEO_WIDTH: i32 = 480;
 const VIDEO_HEIGHT: i32 = 270;
-const VIDEO_FPS: i32 = 12;
+const VIDEO_FPS: i32 = 8;
 const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 const JPEG_QUALITY: i32 = 70;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
 struct ChannelState {
     pipeline: Option<gstreamer::Pipeline>,
+    watcher: Option<JoinHandle<()>>,
     source: VideoSourceConfig,
     generation: u64,
 }
@@ -50,6 +51,7 @@ impl VideoClient {
             handle: handle.clone(),
             channels: Mutex::new(std::array::from_fn(|index| ChannelState {
                 pipeline: None,
+                watcher: None,
                 source: carteuv_core::default_video_source(VideoChannel::from_index(index)),
                 generation: 0,
             })),
@@ -74,13 +76,16 @@ impl VideoClient {
     /// Stop the pipeline for one channel.
     pub fn stop(&self, channel: VideoChannel) {
         let index = channel.index();
-        let previous = {
+        let (previous, watcher) = {
             let mut channels = self.lock_channels();
             let state = &mut channels[index];
             state.generation = state.generation.wrapping_add(1);
-            state.pipeline.take()
+            (state.pipeline.take(), state.watcher.take())
         };
 
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
         if let Some(previous) = previous {
             let _ = previous.set_state(gstreamer::State::Null);
         }
@@ -93,14 +98,21 @@ impl VideoClient {
         retry: bool,
     ) {
         let index = channel.index();
-        let (previous, generation) = {
+        let (previous, watcher, generation) = {
             let mut channels = self.lock_channels();
             let state = &mut channels[index];
             state.generation = state.generation.wrapping_add(1);
             state.source = source.clone();
-            (state.pipeline.take(), state.generation)
+            (
+                state.pipeline.take(),
+                state.watcher.take(),
+                state.generation,
+            )
         };
 
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
         if let Some(previous) = previous {
             let _ = previous.set_state(gstreamer::State::Null);
         }
@@ -110,7 +122,7 @@ impl VideoClient {
 
     fn restart_after_error(self: &Arc<Self>, channel: VideoChannel, generation: u64) {
         let index = channel.index();
-        let (source, previous, next_generation) = {
+        let (source, previous, watcher, next_generation) = {
             let mut channels = self.lock_channels();
             let state = &mut channels[index];
 
@@ -122,10 +134,14 @@ impl VideoClient {
             (
                 state.source.clone(),
                 state.pipeline.take(),
+                state.watcher.take(),
                 state.generation,
             )
         };
 
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
         if let Some(previous) = previous {
             let _ = previous.set_state(gstreamer::State::Null);
         }
@@ -151,14 +167,18 @@ impl VideoClient {
             retry,
             Arc::downgrade(self),
         ) {
-            Ok(pipeline) => {
+            Ok((pipeline, watcher)) => {
                 let mut channels = self.lock_channels();
                 let state = &mut channels[index];
 
                 if state.generation == generation {
                     state.pipeline = Some(pipeline);
+                    state.watcher = watcher;
                 } else {
                     drop(channels);
+                    if let Some(watcher) = watcher {
+                        watcher.abort();
+                    }
                     let _ = pipeline.set_state(gstreamer::State::Null);
                 }
             }
@@ -173,6 +193,28 @@ impl VideoClient {
         }
     }
 
+    fn teardown_if_current(&self, channel: VideoChannel, generation: u64) {
+        let index = channel.index();
+        let (pipeline, watcher) = {
+            let mut channels = self.lock_channels();
+            let state = &mut channels[index];
+
+            if state.generation != generation {
+                return;
+            }
+
+            state.generation = state.generation.wrapping_add(1);
+            (state.pipeline.take(), state.watcher.take())
+        };
+
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
+        if let Some(pipeline) = pipeline {
+            let _ = pipeline.set_state(gstreamer::State::Null);
+        }
+    }
+
     fn lock_channels(&self) -> MutexGuard<'_, [ChannelState; VideoChannel::ALL.len()]> {
         match self.channels.lock() {
             Ok(channels) => channels,
@@ -183,14 +225,23 @@ impl VideoClient {
 
 impl Drop for VideoClient {
     fn drop(&mut self) {
-        let pipelines = {
+        let (pipelines, watchers) = {
             let mut channels = self.lock_channels();
-            channels
-                .iter_mut()
-                .filter_map(|state| state.pipeline.take())
-                .collect::<Vec<_>>()
+            (
+                channels
+                    .iter_mut()
+                    .filter_map(|state| state.pipeline.take())
+                    .collect::<Vec<_>>(),
+                channels
+                    .iter_mut()
+                    .filter_map(|state| state.watcher.take())
+                    .collect::<Vec<_>>(),
+            )
         };
 
+        for watcher in watchers {
+            watcher.abort();
+        }
         for pipeline in pipelines {
             let _ = pipeline.set_state(gstreamer::State::Null);
         }
@@ -205,7 +256,7 @@ fn start_pipeline(
     generation: u64,
     retry: bool,
     client: Weak<VideoClient>,
-) -> anyhow::Result<gstreamer::Pipeline> {
+) -> anyhow::Result<(gstreamer::Pipeline, Option<JoinHandle<()>>)> {
     let pipeline_description = pipeline_description(source)?;
 
     info!(
@@ -267,11 +318,11 @@ fn start_pipeline(
         ));
     }
 
-    watch_bus(
+    let watcher = watch_bus(
         handle, events, channel, &pipeline, generation, retry, client,
     );
 
-    Ok(pipeline)
+    Ok((pipeline, watcher))
 }
 
 fn pipeline_description(source: &VideoSourceConfig) -> anyhow::Result<String> {
@@ -383,11 +434,7 @@ fn redact_credentials(input: &str) -> String {
         output.push_str(prefix);
 
         if let Some(at) = tail.find('@') {
-            let (userinfo, suffix) = tail.split_at(at);
-            let keep = userinfo
-                .rfind([' ', '"', '\n', '\r'])
-                .map_or(0, |position| position + 1);
-            output.push_str(&userinfo[..keep]);
+            let (_userinfo, suffix) = tail.split_at(at);
             output.push_str("***");
             rest = suffix;
             continue;
@@ -409,15 +456,13 @@ fn watch_bus(
     generation: u64,
     retry: bool,
     client: Weak<VideoClient>,
-) {
-    let Some(bus) = pipeline.bus() else {
-        return;
-    };
+) -> Option<JoinHandle<()>> {
+    let bus = pipeline.bus()?;
     let mut stream = bus.stream();
     let handle = handle.clone();
     let task_handle = handle.clone();
 
-    handle.spawn(async move {
+    Some(handle.spawn(async move {
         while let Some(message) = stream.next().await {
             match message.view() {
                 gstreamer::MessageView::Error(error) => {
@@ -448,7 +493,7 @@ fn watch_bus(
                 _ => {}
             }
         }
-    });
+    }))
 }
 
 fn retry_pipeline(
@@ -458,13 +503,14 @@ fn retry_pipeline(
     retry: bool,
     client: &Weak<VideoClient>,
 ) {
-    if !retry {
-        return;
-    }
-
     let Some(client) = client.upgrade() else {
         return;
     };
+
+    if !retry {
+        client.teardown_if_current(channel, generation);
+        return;
+    }
     handle.clone().spawn(async move {
         time::sleep(RETRY_DELAY).await;
         client.restart_after_error(channel, generation);

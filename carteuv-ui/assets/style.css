@@ -361,6 +361,11 @@ body {
   color: #94a3b8;
   font-size: 8px;
 }
+.bar-btn.split.active {
+  color: #93c5fd;
+  background: #1e293b;
+  border-color: #334155;
+}
 .map {
   flex: 1;
   position: relative;

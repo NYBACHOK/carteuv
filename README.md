@@ -101,7 +101,8 @@ latency; it is not intended as a low-latency FPV pipeline.
 Linux `.deb` and `.rpm` packages can be built locally with:
 
 ```bash
-cargo install cargo-deb cargo-generate-rpm --locked
+cargo install cargo-deb --version 3.8.0 --locked
+cargo install cargo-generate-rpm --version 0.21.1 --locked
 ./scripts/package-linux.sh
 ```
 

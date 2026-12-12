@@ -16,6 +16,13 @@ for tool in cargo-deb cargo-generate-rpm; do
   }
 done
 
+deb_version=$(cargo deb --version | awk '{print $2}')
+rpm_version=$(cargo generate-rpm --version | awk '{print $2}')
+if [[ "$deb_version" != "3.8.0" || "$rpm_version" != "0.21.1" ]]; then
+  echo "error: expected cargo-deb 3.8.0 and cargo-generate-rpm 0.21.1, got $deb_version and $rpm_version" >&2
+  exit 1
+fi
+
 rm -f target/debian/*.deb target/generate-rpm/*.rpm
 
 cargo build --locked --release -p carteuv-ui --bin carteuv
