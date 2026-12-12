@@ -303,8 +303,8 @@ fn Branding() -> Element {
 #[component]
 fn LeftBar(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
-    let video_active = vm.main_view.selected == MainPane::Video;
-    let map_active = vm.main_view.selected == MainPane::Map;
+    let video_active = vm.main_view.split || vm.main_view.selected == MainPane::Video;
+    let map_active = vm.main_view.split || vm.main_view.selected == MainPane::Map;
 
     rsx! {
         aside { class: "bar left",
