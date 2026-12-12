@@ -56,7 +56,10 @@ async fn main() -> anyhow::Result<()> {
                         receive_armed.store(data.param1 > 0.5, Ordering::Relaxed);
                     }
                     MavCmd::MAV_CMD_DO_SET_MODE => {
-                        receive_mode.store(data.param2 as u32, Ordering::Relaxed);
+                        let custom_mode_flag = (data.param1.round() as u32) & 1 != 0;
+                        if custom_mode_flag && data.param2.is_finite() && data.param2 >= 0.0 {
+                            receive_mode.store(data.param2 as u32, Ordering::Relaxed);
+                        }
                     }
                     _ => {}
                 },

@@ -50,6 +50,7 @@ body {
 .brand-text {
   display: flex;
   flex-direction: column;
+  white-space: nowrap;
 }
 .brand-icon {
   width: 30px;
@@ -165,9 +166,16 @@ body {
   font-size: 9px;
   opacity: 0.8;
 }
+.mode-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+}
 .mode-menu {
   position: absolute;
-  top: 32px;
+  top: 100%;
+  margin-top: 5px;
   left: 0;
   z-index: 50;
   min-width: 150px;

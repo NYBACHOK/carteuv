@@ -27,8 +27,8 @@ use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader, Message,
     dialects::ardupilotmega::{
         COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA,
-        HEARTBEAT_DATA, HOME_POSITION_DATA, MavCmd, MavMessage, MavModeFlag, MavState, MavType,
-        PARAM_REQUEST_LIST_DATA,
+        HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage, MavModeFlag,
+        MavState, MavType, PARAM_REQUEST_LIST_DATA,
     },
 };
 use tokio::{
@@ -378,6 +378,11 @@ impl LinkManager {
             return;
         };
 
+        let Ok(mode_param) = u16::try_from(mode) else {
+            tracing::warn!(mode, "refusing to send out-of-range flight mode");
+            return;
+        };
+
         let message = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
             target_system: self.system_id.load(Ordering::Relaxed),
             target_component: self.component_id.load(Ordering::Relaxed),
@@ -385,7 +390,7 @@ impl LinkManager {
             confirmation: 0,
             // MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
             param1: 1.0,
-            param2: f32::from(u16::try_from(mode).unwrap_or(0)),
+            param2: f32::from(mode_param),
             param3: 0.0,
             param4: 0.0,
             param5: 0.0,
@@ -427,7 +432,9 @@ async fn read_loop(
                 consecutive_errors = 0;
                 counters.record(encoded_size(header, &message));
 
-                if matches!(message, MavMessage::HEARTBEAT(_)) {
+                if let MavMessage::HEARTBEAT(data) = &message
+                    && is_autopilot_heartbeat(data)
+                {
                     system_id.store(
                         u8::try_from(header.system_id).unwrap_or(0),
                         Ordering::Relaxed,
@@ -565,6 +572,7 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
                 severity: enum_label(&format!("{:?}", data.severity), "MAV_SEVERITY_"),
                 text: char_array(&data.text),
                 timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                received_at: std::time::Instant::now(),
             }));
         }
         MavMessage::PARAM_VALUE(data) => {
@@ -579,14 +587,19 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
                 }));
             }
         }
-        MavMessage::HEARTBEAT(data) => {
+        MavMessage::HEARTBEAT(data) if is_autopilot_heartbeat(data) => {
             let vehicle_type = enum_label(&format!("{:?}", data.mavtype), "MAV_TYPE_");
+            let autopilot = enum_label(&format!("{:?}", data.autopilot), "MAV_AUTOPILOT_");
             let vehicle = VehicleInfo {
                 system_id: u8::try_from(header.system_id).unwrap_or(0),
                 component_id: header.component_id,
-                mode_name: carteuv_core::flight_mode_label(&vehicle_type, data.custom_mode),
+                mode_name: carteuv_core::flight_mode_label(
+                    &autopilot,
+                    &vehicle_type,
+                    data.custom_mode,
+                ),
                 vehicle_type,
-                autopilot: enum_label(&format!("{:?}", data.autopilot), "MAV_AUTOPILOT_"),
+                autopilot,
                 armed: data
                     .base_mode
                     .contains(MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED),
@@ -598,6 +611,10 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
     }
 
     events
+}
+
+fn is_autopilot_heartbeat(data: &HEARTBEAT_DATA) -> bool {
+    data.autopilot != MavAutopilot::MAV_AUTOPILOT_INVALID
 }
 
 fn gps_sample(source: GpsSource, data: &GPS_RAW_INT_DATA) -> GpsSample {

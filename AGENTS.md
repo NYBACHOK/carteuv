@@ -158,8 +158,12 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
   `PARAM_REQUEST_LIST` after the first heartbeat identifies the target
   system/component. The arm/disarm button sends
   `MAV_CMD_COMPONENT_ARM_DISARM` via `COMMAND_LONG`; the mode selector sends
-  `MAV_CMD_DO_SET_MODE`. UI state is updated from the next heartbeat, not
+  `MAV_CMD_DO_SET_MODE` for ArduPilot vehicles only (custom mode ids differ
+  between autopilots). UI state is updated from the next heartbeat, not
   optimistically.
+- Only autopilot heartbeats update the vehicle/mode state and target ids;
+  gimbal/camera/GCS heartbeats are still visible in the inspector but do not
+  replace the vehicle or redirect commands.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

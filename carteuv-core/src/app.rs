@@ -1,6 +1,6 @@
 //! Crux application implementation.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use crux_core::{Command, render::render};
 
@@ -217,7 +217,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.mode_menu_open = false;
                     if model.connection.phase == LinkPhase::Connected
                         && let Some(vehicle) = &model.connection.vehicle
-                        && flight_modes_for(&vehicle.vehicle_type)
+                        && flight_modes_for(&vehicle.autopilot, &vehicle.vehicle_type)
                             .iter()
                             .any(|candidate| candidate.id == mode)
                     {
@@ -281,7 +281,6 @@ impl crux_core::App for CarteuvApp {
                     model.connection.system_id = Some(system_id);
                     model.connection.component_id = Some(component_id);
                     model.connection.detail = format!("Connected to {url}");
-                    model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
                     model.stats = Stats::default();
                 }
@@ -346,10 +345,17 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::StatusText(mut status) => {
-                let duplicate = model.statustexts.first().is_some_and(|last| {
+                // Suppress MAVLink retransmissions for a short window. Compare
+                // against several recent entries so an interleaved message
+                // does not defeat the check, and use a monotonic instant rather
+                // than the second-resolution display timestamp.
+                let duplicate = model.statustexts.iter().take(8).any(|last| {
                     last.text == status.text
                         && last.severity == status.severity
-                        && last.timestamp == status.timestamp
+                        && status
+                            .received_at
+                            .saturating_duration_since(last.received_at)
+                            < Duration::from_secs(1)
                 });
 
                 if !duplicate {
@@ -363,9 +369,15 @@ impl crux_core::App for CarteuvApp {
                 model.params.insert(param.name.clone(), param);
             }
             Event::Heartbeat(info) => {
+                let target_changed = model.connection.system_id != Some(info.system_id)
+                    || model.connection.component_id != Some(info.component_id);
                 model.connection.system_id = Some(info.system_id);
                 model.connection.component_id = Some(info.component_id);
                 model.connection.vehicle = Some(info);
+
+                if target_changed {
+                    model.connection.params_requested = false;
+                }
 
                 if !model.connection.params_requested {
                     model.connection.params_requested = true;

@@ -77,7 +77,8 @@ impl Shell {
         });
 
         let connection = std::env::var_os("CARTEUV_CONNECTION")
-            .map(|value| value.to_string_lossy().into_owned());
+            .map(|value| value.to_string_lossy().trim().to_owned())
+            .filter(|value| !value.is_empty());
 
         if let Some(connection) = &connection {
             let _ = event_tx.try_send(Event::Ui(UiEvent::ConnectionInputChanged(
@@ -87,6 +88,10 @@ impl Shell {
 
         let auto_scan = connection.is_none() && std::env::var_os("CARTEUV_NO_AUTOSCAN").is_none();
         let _ = event_tx.try_send(Event::Init { auto_scan });
+
+        if connection.is_some() {
+            let _ = event_tx.try_send(Event::Ui(UiEvent::ConnectToggle));
+        }
 
         Self {
             events: event_tx,

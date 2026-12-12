@@ -24,7 +24,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 - `STATUSTEXT` pane with severity and timestamp.
 - Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
 - Arm/disarm toggle next to the connection status. It only appears when a vehicle heartbeat is present and sends `MAV_CMD_COMPONENT_ARM_DISARM`.
-- Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode.
+- Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode. The selector is limited to ArduPilot vehicles because custom mode ids differ between autopilots.
 - Clear-all-trails button under the vehicle/GPS layer toggles.
 - MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.

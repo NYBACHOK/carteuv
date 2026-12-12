@@ -7,6 +7,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     sync::Arc,
+    time::Instant,
 };
 
 /// Initial logical map viewport used before the shell reports a real size.
@@ -399,10 +400,23 @@ const SUB_MODES: &[FlightMode] = &[
         id: 20,
         name: "MOTOR_DETECT",
     },
+    FlightMode {
+        id: 21,
+        name: "SURFTRAK",
+    },
 ];
 
+/// `ArduPilot` flight-mode table for the vehicle frame.
+///
+/// `ArduPilot` mode ids are autopilot-specific: a PX4 quadrotor uses different
+/// `custom_mode` values for the same frame. Return an empty table for other
+/// autopilots so the UI does not offer unsafe mode ids.
 #[must_use]
-pub fn flight_modes_for(vehicle_type: &str) -> &'static [FlightMode] {
+pub fn flight_modes_for(autopilot: &str, vehicle_type: &str) -> &'static [FlightMode] {
+    if !autopilot.contains("ARDUPILOT") {
+        return &[];
+    }
+
     if vehicle_type.contains("FIXED_WING") || vehicle_type.contains("VTOL") {
         PLANE_MODES
     } else if vehicle_type.contains("ROVER") || vehicle_type.contains("BOAT") {
@@ -415,8 +429,8 @@ pub fn flight_modes_for(vehicle_type: &str) -> &'static [FlightMode] {
 }
 
 #[must_use]
-pub fn flight_mode_label(vehicle_type: &str, custom_mode: u32) -> String {
-    flight_modes_for(vehicle_type)
+pub fn flight_mode_label(autopilot: &str, vehicle_type: &str, custom_mode: u32) -> String {
+    flight_modes_for(autopilot, vehicle_type)
         .iter()
         .find(|mode| mode.id == custom_mode)
         .map_or_else(
@@ -446,6 +460,7 @@ pub struct StatusText {
     pub severity: String,
     pub text: String,
     pub timestamp: String,
+    pub received_at: Instant,
 }
 
 #[derive(Debug, Clone)]

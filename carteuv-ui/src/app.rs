@@ -94,6 +94,8 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
         header { class: "topbar",
             div { class: "topbar-row",
                 div { class: "brand",
+                    // Static, compile-time SVG from the repository; keep it
+                    // script-free because it is injected as raw HTML.
                     div { class: "brand-icon", dangerous_inner_html: APP_ICON }
                     div { class: "brand-text",
                         span { class: "brand-title", "CARTEUV" }
@@ -159,6 +161,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 
                 if phase == LinkPhase::Connected
                     && let Some(vehicle) = &vm.connection.vehicle
+                    && !flight_modes_for(&vehicle.autopilot, &vehicle.vehicle_type).is_empty()
                 {
                     div { class: "mode-wrap",
                         button {
@@ -172,8 +175,15 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                             span { class: "mode-caret", "▾" }
                         }
                         if vm.connection.mode_menu_open {
+                            div {
+                                class: "mode-backdrop",
+                                onclick: {
+                                    let shell = shell.clone();
+                                    move |_| shell.dispatch(Event::Ui(UiEvent::ToggleModeMenu))
+                                },
+                            }
                             div { class: "mode-menu",
-                                for mode in flight_modes_for(&vehicle.vehicle_type) {
+                                for mode in flight_modes_for(&vehicle.autopilot, &vehicle.vehicle_type) {
                                     button {
                                         key: "{mode.id}",
                                         class: if mode.id == vehicle.custom_mode { "mode-item active" } else { "mode-item" },

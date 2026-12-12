@@ -43,6 +43,11 @@ pub fn run() {
     }
 }
 
+/// Simplified raster version of `assets/icon.svg` for the native window icon.
+///
+/// Keep the overall silhouette in sync with the SVG, but the raster is
+/// intentionally simpler (no spokes) because it only needs to be legible at
+/// title-bar/taskbar sizes.
 #[cfg(feature = "native")]
 #[allow(clippy::cast_possible_truncation)]
 fn app_icon() -> Option<dioxus_native::winit::icon::Icon> {
@@ -85,5 +90,11 @@ fn app_icon() -> Option<dioxus_native::winit::icon::Icon> {
         }
     }
 
-    RgbaIcon::new(rgba, SIZE, SIZE).ok().map(Icon::from)
+    match RgbaIcon::new(rgba, SIZE, SIZE) {
+        Ok(icon) => Some(Icon::from(icon)),
+        Err(error) => {
+            dioxus::logger::tracing::warn!(error = ?error, "failed to build window icon");
+            None
+        }
+    }
 }
