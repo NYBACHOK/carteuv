@@ -478,6 +478,16 @@ pub struct ParamValue {
 pub struct ParamGroupView {
     pub name: String,
     pub params: Vec<ParamValue>,
+    pub collapsed: bool,
+}
+
+/// Default number of parameters above which a group starts collapsed.
+pub const PARAM_GROUP_FOLD_THRESHOLD: usize = 10;
+
+#[derive(Debug, Clone)]
+pub struct MissionItem {
+    pub seq: u16,
+    pub point: GeoPoint,
 }
 
 #[derive(Debug, Clone)]
@@ -647,12 +657,15 @@ pub struct MapModel {
     pub show_vehicle: bool,
     pub show_gps1: bool,
     pub show_gps2: bool,
+    pub show_mission: bool,
+    pub show_mission_line: bool,
     pub view_adjusted_by_user: bool,
     pub viewport_width: f64,
     pub viewport_height: f64,
     pub vehicle_trail: Vec<GeoPoint>,
     pub gps1_trail: Vec<GeoPoint>,
     pub gps2_trail: Vec<GeoPoint>,
+    pub mission: Vec<MissionItem>,
     pub home: Option<GeoPoint>,
     pub current: Option<GeoPoint>,
     pub heading_deg: Option<f64>,
@@ -670,12 +683,15 @@ impl Default for MapModel {
             show_vehicle: true,
             show_gps1: true,
             show_gps2: true,
+            show_mission: true,
+            show_mission_line: true,
             view_adjusted_by_user: false,
             viewport_width: MAP_VIEW_WIDTH,
             viewport_height: MAP_VIEW_HEIGHT,
             vehicle_trail: Vec::new(),
             gps1_trail: Vec::new(),
             gps2_trail: Vec::new(),
+            mission: Vec::new(),
             home: None,
             current: None,
             heading_deg: None,
@@ -693,6 +709,16 @@ impl MapModel {
         match source {
             GpsSource::Gps1 => push_trail_point(&mut self.gps1_trail, point),
             GpsSource::Gps2 => push_trail_point(&mut self.gps2_trail, point),
+        }
+    }
+
+    pub fn upsert_mission_item(&mut self, item: MissionItem) {
+        match self
+            .mission
+            .binary_search_by_key(&item.seq, |existing| existing.seq)
+        {
+            Ok(index) => self.mission[index] = item,
+            Err(index) => self.mission.insert(index, item),
         }
     }
 }
@@ -776,6 +802,7 @@ pub struct Model {
     pub param_groups: Arc<Vec<ParamGroupView>>,
     pub param_count: usize,
     pub param_filter: String,
+    pub param_group_folds: BTreeMap<String, bool>,
     pub right: RightPanelModel,
     pub stats: Stats,
     pub scan_results: Vec<ScanPort>,
@@ -809,7 +836,18 @@ impl Model {
         self.param_groups = Arc::new(
             groups
                 .into_iter()
-                .map(|(name, params)| ParamGroupView { name, params })
+                .map(|(name, params)| {
+                    let collapsed = self
+                        .param_group_folds
+                        .get(&name)
+                        .copied()
+                        .unwrap_or(params.len() >= PARAM_GROUP_FOLD_THRESHOLD);
+                    ParamGroupView {
+                        name,
+                        params,
+                        collapsed,
+                    }
+                })
                 .collect(),
         );
     }
@@ -842,6 +880,13 @@ pub struct TrailView {
     pub points: Vec<(f64, f64)>,
 }
 
+#[derive(Debug, Clone)]
+pub struct MissionItemView {
+    pub seq: u16,
+    pub x: f64,
+    pub y: f64,
+}
+
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct MapView {
@@ -854,12 +899,15 @@ pub struct MapView {
     pub show_vehicle: bool,
     pub show_gps1: bool,
     pub show_gps2: bool,
+    pub show_mission: bool,
+    pub show_mission_line: bool,
     pub width: f64,
     pub height: f64,
     pub tiles: Vec<MapTileView>,
     pub vehicle_trail: TrailView,
     pub gps1_trail: TrailView,
     pub gps2_trail: TrailView,
+    pub mission: Vec<MissionItemView>,
     pub home: Option<(f64, f64)>,
     pub current: Option<(f64, f64)>,
     pub heading_deg: Option<f64>,
@@ -912,12 +960,15 @@ impl Default for MapView {
             show_vehicle: true,
             show_gps1: true,
             show_gps2: true,
+            show_mission: true,
+            show_mission_line: true,
             width: MAP_VIEW_WIDTH,
             height: MAP_VIEW_HEIGHT,
             tiles: Vec::new(),
             vehicle_trail: TrailView { points: Vec::new() },
             gps1_trail: TrailView { points: Vec::new() },
             gps2_trail: TrailView { points: Vec::new() },
+            mission: Vec::new(),
             home: None,
             current: None,
             heading_deg: None,

@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use crate::model::{
-    GeoPoint, MapModel, MapTileView, MapView, TILE_SIZE, TileKey, TileRequest, TrailView,
+    GeoPoint, MapModel, MapTileView, MapView, MissionItemView, TILE_SIZE, TileKey, TileRequest,
+    TrailView,
 };
 
 const MAX_LATITUDE: f64 = 85.051_128_78;
@@ -237,12 +238,26 @@ pub fn build_map_view(map: &MapModel) -> MapView {
         show_vehicle: map.show_vehicle,
         show_gps1: map.show_gps1,
         show_gps2: map.show_gps2,
+        show_mission: map.show_mission,
+        show_mission_line: map.show_mission_line,
         width,
         height,
         tiles,
         vehicle_trail: project_trail(&map.vehicle_trail, project_point),
         gps1_trail: project_trail(&map.gps1_trail, project_point),
         gps2_trail: project_trail(&map.gps2_trail, project_point),
+        mission: map
+            .mission
+            .iter()
+            .map(|item| {
+                let (x, y) = project_point(item.point);
+                MissionItemView {
+                    seq: item.seq,
+                    x,
+                    y,
+                }
+            })
+            .collect(),
         home: map.home.map(project_point),
         current: map.current.map(project_point),
         heading_deg: map.heading_deg,
@@ -279,6 +294,7 @@ pub fn all_view_points(map: &MapModel) -> Vec<GeoPoint> {
     points.extend_from_slice(&map.vehicle_trail);
     points.extend_from_slice(&map.gps1_trail);
     points.extend_from_slice(&map.gps2_trail);
+    points.extend(map.mission.iter().map(|item| item.point));
     points.extend(map.home);
     points.extend(map.current);
 

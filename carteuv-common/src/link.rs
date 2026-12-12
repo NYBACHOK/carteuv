@@ -502,19 +502,21 @@ async fn read_loop(
     connected: Arc<AtomicBool>,
 ) {
     let mut consecutive_errors = 0_u32;
+    let mut mission_count = None::<u16>;
+    let mut mission_next = 0_u16;
 
     loop {
         match connection.recv().await {
             Ok((header, message)) => {
                 let message = Arc::new(message);
+                let vehicle_system = u8::try_from(header.system_id).unwrap_or(0);
                 consecutive_errors = 0;
                 counters.record(encoded_size(header, message.as_ref()));
 
                 if let MavMessage::HEARTBEAT(data) = message.as_ref()
                     && is_autopilot_heartbeat(data)
                 {
-                    let system = u8::try_from(header.system_id).unwrap_or(0);
-                    system_id.store(system, Ordering::Relaxed);
+                    system_id.store(vehicle_system, Ordering::Relaxed);
                     component_id.store(header.component_id, Ordering::Relaxed);
                     let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                     last_heartbeat_ms.store(now, Ordering::Relaxed);
@@ -523,10 +525,19 @@ async fn read_loop(
                         let _ = events
                             .send(Event::Link(LinkEvent::Connected {
                                 url: url.clone(),
-                                system_id: system,
+                                system_id: vehicle_system,
                                 component_id: header.component_id,
                             }))
                             .await;
+
+                        send_gcs_message(
+                            &connection,
+                            crate::mission::request_list_message(
+                                vehicle_system,
+                                header.component_id,
+                            ),
+                        )
+                        .await;
                     }
                 }
 
@@ -543,11 +554,27 @@ async fn read_loop(
                     }
                 }
 
+                match message.as_ref() {
+                    MavMessage::MISSION_COUNT(_) | MavMessage::MISSION_ITEM_INT(_) => {
+                        handle_mission_message(
+                            &connection,
+                            &events,
+                            header,
+                            vehicle_system,
+                            message.as_ref(),
+                            &mut mission_count,
+                            &mut mission_next,
+                        )
+                        .await;
+                    }
+                    _ => {}
+                }
+
                 // Field extraction uses serde and is comparatively expensive;
                 // keep it off the receive/forward path and drop inspector
                 // updates rather than slowing telemetry when it falls behind.
                 if let Err(error) = inspector.try_send(MessageJob {
-                    system_id: u8::try_from(header.system_id).unwrap_or(0),
+                    system_id: vehicle_system,
                     component_id: header.component_id,
                     message: Arc::clone(&message),
                 }) {
@@ -574,6 +601,74 @@ async fn read_loop(
             }
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_mission_message(
+    connection: &MavConnection,
+    events: &mpsc::Sender<Event>,
+    header: MavHeader,
+    vehicle_system: u8,
+    message: &MavMessage,
+    mission_count: &mut Option<u16>,
+    mission_next: &mut u16,
+) {
+    match message {
+        MavMessage::MISSION_COUNT(data) if mission_targets_us(data.target_system) => {
+            *mission_count = (data.count > 0).then_some(data.count);
+            *mission_next = 0;
+            let _ = events.try_send(Event::MissionCleared);
+
+            if data.count > 0 {
+                send_gcs_message(
+                    connection,
+                    crate::mission::request_item_message(
+                        vehicle_system,
+                        header.component_id,
+                        *mission_next,
+                    ),
+                )
+                .await;
+            }
+        }
+        MavMessage::MISSION_ITEM_INT(data) => {
+            if let Some(item) = crate::mission::item_from_int(data) {
+                let _ = events.try_send(Event::MissionItem(item));
+            }
+
+            if data.seq == *mission_next {
+                *mission_next = mission_next.saturating_add(1);
+                if mission_count.is_some_and(|count| *mission_next < count) {
+                    send_gcs_message(
+                        connection,
+                        crate::mission::request_item_message(
+                            vehicle_system,
+                            header.component_id,
+                            *mission_next,
+                        ),
+                    )
+                    .await;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn send_gcs_message(connection: &MavConnection, message: MavMessage) {
+    let header = MavHeader {
+        system_id: GCS_SYSTEM_ID,
+        component_id: GCS_COMPONENT_ID,
+        sequence: 0,
+    };
+
+    if let Err(error) = connection.send(&header, &message).await {
+        tracing::debug!(error = ?error, "failed to send MAVLink mission message");
+    }
+}
+
+fn mission_targets_us(target: u8) -> bool {
+    target == u8::try_from(GCS_SYSTEM_ID).unwrap_or(0) || target == 0
 }
 
 async fn heartbeat_loop(connection: MavConnection, alive: Arc<AtomicBool>) {

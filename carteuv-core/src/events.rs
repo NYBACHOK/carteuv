@@ -5,8 +5,8 @@
 //! logic testable and independent from the transport.
 
 use crate::model::{
-    BatteryInfo, GeoPoint, GpsSample, MapSource, MessageSample, ParamValue, PositionSample,
-    RightView, ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
+    BatteryInfo, GeoPoint, GpsSample, MapSource, MessageSample, MissionItem, ParamValue,
+    PositionSample, RightView, ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
 };
 
 #[derive(Debug, Clone)]
@@ -29,6 +29,10 @@ pub enum Event {
     StatusText(StatusText),
     /// A parameter value.
     Param(ParamValue),
+    /// One mission item received from the vehicle.
+    MissionItem(MissionItem),
+    /// The mission download restarted; discard any previously shown items.
+    MissionCleared,
     /// Vehicle heartbeat information.
     Heartbeat(VehicleInfo),
     /// Latest state for one battery, or `None` when the battery is missing.
@@ -77,6 +81,8 @@ pub enum UiEvent {
     ToggleVehicleTrail,
     ToggleGps1Trail,
     ToggleGps2Trail,
+    ToggleMissionWaypoints,
+    ToggleMissionLine,
 
     ProxyInputChanged(String),
     ProxyAdd,
@@ -94,6 +100,7 @@ pub enum UiEvent {
 
     RequestParams,
     ParamFilterChanged(String),
+    ToggleParamGroup(String),
 
     RightSelectTop(RightView),
     RightSelectBottom(RightView),

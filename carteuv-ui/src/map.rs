@@ -38,6 +38,15 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     } else {
         String::new()
     };
+    let mission_points = if map.show_mission_line {
+        map.mission
+            .iter()
+            .map(|item| format!("{:.1},{:.1}", item.x, item.y))
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        String::new()
+    };
     let source_label = if map.source == MapSource::OpenStreetMap {
         "OSM"
     } else {
@@ -55,6 +64,16 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     };
     let gps1_layer_class = if map.show_gps1 { "layer" } else { "layer off" };
     let gps2_layer_class = if map.show_gps2 { "layer" } else { "layer off" };
+    let mission_layer_class = if map.show_mission {
+        "layer"
+    } else {
+        "layer off"
+    };
+    let mission_line_layer_class = if map.show_mission_line {
+        "layer"
+    } else {
+        "layer off"
+    };
     let current = map.current.map(|(x, y)| (x, y, map.heading_deg));
     let coords = format!(
         "{:.5}, {:.5}  z{}",
@@ -171,6 +190,39 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                         }
                     }
 
+                    if map.show_mission_line && map.mission.len() > 1 {
+                        polyline {
+                            points: "{mission_points}",
+                            fill: "none",
+                            stroke: "#a78bfa",
+                            stroke_width: "2",
+                            stroke_dasharray: "6 4",
+                            stroke_linejoin: "round",
+                            stroke_linecap: "round",
+                            opacity: "0.9",
+                        }
+                    }
+
+                    if map.show_mission {
+                        for item in map.mission.iter() {
+                            g { key: "{item.seq}", transform: "translate({item.x} {item.y})",
+                                circle {
+                                    r: "6.5",
+                                    fill: "#1e1b4b",
+                                    stroke: "#a78bfa",
+                                    stroke_width: "2",
+                                }
+                                text {
+                                    class: "mission-seq",
+                                    x: "0",
+                                    y: "3",
+                                    text_anchor: "middle",
+                                    "{item.seq}"
+                                }
+                            }
+                        }
+                    }
+
                     if let Some((x, y)) = map.home {
                         circle {
                             cx: "{x}",
@@ -282,6 +334,26 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                     },
                     span { class: "layer-dot", style: "background:#f59e0b;" }
                     "GPS2"
+                }
+                button {
+                    class: "{mission_layer_class}",
+                    title: "Show mission waypoints",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ToggleMissionWaypoints))
+                    },
+                    span { class: "layer-dot", style: "background:#a78bfa; height:6px; border-radius:50%;" }
+                    "Waypoints"
+                }
+                button {
+                    class: "{mission_line_layer_class}",
+                    title: "Show the line between mission waypoints",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ToggleMissionLine))
+                    },
+                    span { class: "layer-dot", style: "background:#a78bfa; height:2px;" }
+                    "Mission path"
                 }
                 button {
                     class: "layer clear-trails",

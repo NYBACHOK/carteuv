@@ -20,22 +20,31 @@ use std::{
 };
 
 use mavlink::{
-    AsyncMavConnection, MavHeader,
+    AsyncConnection, AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
         ATTITUDE_DATA, BATTERY_STATUS_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
-        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
-        MavModeFlag, MavState, MavType, NAV_CONTROLLER_OUTPUT_DATA, PARAM_VALUE_DATA,
-        STATUSTEXT_DATA, VFR_HUD_DATA,
+        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MISSION_ITEM_INT_DATA, MavAutopilot,
+        MavCmd, MavFrame, MavMessage, MavModeFlag, MavState, MavType, NAV_CONTROLLER_OUTPUT_DATA,
+        PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
     },
     types::CharArray,
 };
 use tokio::time;
+
+use carteuv_common::mission::count_message;
 
 const SYSTEM_ID: u8 = 1;
 const COMPONENT_ID: u8 = 1;
 const HOME_LAT: f64 = 50.450_1;
 const HOME_LON: f64 = 30.523_4;
 const HOME_ALT: f32 = 150.0;
+const MISSION: [(f64, f64, f32); 5] = [
+    (HOME_LAT + 0.000_8, HOME_LON - 0.000_6, 60.0),
+    (HOME_LAT + 0.001_2, HOME_LON + 0.000_4, 60.0),
+    (HOME_LAT + 0.000_2, HOME_LON + 0.001_0, 70.0),
+    (HOME_LAT - 0.000_8, HOME_LON + 0.000_5, 70.0),
+    (HOME_LAT - 0.000_6, HOME_LON - 0.000_8, 55.0),
+];
 
 #[allow(clippy::too_many_lines)]
 #[tokio::main]
@@ -64,6 +73,32 @@ async fn main() -> anyhow::Result<()> {
                     }
                     _ => {}
                 },
+                Ok((header, MavMessage::MISSION_REQUEST_LIST(_))) => {
+                    let message = count_message(
+                        MISSION.len() as u16,
+                        u8::try_from(header.system_id).unwrap_or(0),
+                        header.component_id,
+                    );
+                    send_sim_message(&receive_connection, &message).await;
+                }
+                Ok((header, MavMessage::MISSION_REQUEST_INT(data))) => {
+                    if let Some(&(lat, lon, alt)) = MISSION.get(data.seq as usize) {
+                        let message = MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+                            x: (lat * 10_000_000.0) as i32,
+                            y: (lon * 10_000_000.0) as i32,
+                            z: alt,
+                            seq: data.seq,
+                            command: MavCmd::MAV_CMD_NAV_WAYPOINT,
+                            target_system: u8::try_from(header.system_id).unwrap_or(0),
+                            target_component: header.component_id,
+                            frame: MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                            current: 0,
+                            autocontinue: 1,
+                            ..Default::default()
+                        });
+                        send_sim_message(&receive_connection, &message).await;
+                    }
+                }
                 Ok(_) => {}
                 Err(error) => {
                     tracing::debug!(error = ?error, "simulator receive failed");
@@ -229,6 +264,16 @@ async fn main() -> anyhow::Result<()> {
                 ("BATT_CAPACITY", 5200.0),
                 ("BATT_AMP_PERVLT", 18.0),
                 ("BATT4_MONITOR", 1.0),
+                ("INS_ACCOFFS_X", 0.1),
+                ("INS_ACCOFFS_Y", -0.2),
+                ("INS_ACCOFFS_Z", 0.3),
+                ("INS_ACCSCAL_X", 1.0),
+                ("INS_ACCSCAL_Y", 1.0),
+                ("INS_ACCSCAL_Z", 1.0),
+                ("INS_GYROFFS_X", 0.01),
+                ("INS_GYROFFS_Y", -0.01),
+                ("INS_GYROFFS_Z", 0.02),
+                ("INS_USE", 1.0),
             ]
             .into_iter()
             .enumerate()
@@ -241,13 +286,25 @@ async fn main() -> anyhow::Result<()> {
                             param_value: value,
                             param_type:
                                 mavlink::dialects::ardupilotmega::MavParamType::MAV_PARAM_TYPE_REAL32,
-                            param_count: 6,
+                            param_count: 16,
                             param_index: index as u16,
                         }),
                     )
                     .await?;
             }
         }
+    }
+}
+
+async fn send_sim_message(connection: &Arc<AsyncConnection<MavMessage>>, message: &MavMessage) {
+    let header = MavHeader {
+        system_id: u32::from(SYSTEM_ID),
+        component_id: COMPONENT_ID,
+        sequence: 0,
+    };
+
+    if let Err(error) = connection.send(&header, message).await {
+        tracing::debug!(error = ?error, "simulator mission response failed");
     }
 }
 

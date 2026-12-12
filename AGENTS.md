@@ -55,6 +55,7 @@ feature.
 | `carteuv-common/src/shell.rs` | Tokio runtime, Crux effect runner, UI subscription |
 | `carteuv-common/src/link.rs` | MAVLink transport, decode, stats, fan-out |
 | `carteuv-common/src/messages.rs` | inspector field extraction from generated message data |
+| `carteuv-common/src/mission.rs` | mission download request/response helpers |
 | `carteuv-common/src/params.rs` | parameter decoding, grouping and PARAM_REQUEST_LIST construction |
 | `carteuv-common/src/scan.rs` | UDP MAVLink port autodetection |
 | `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
@@ -173,7 +174,12 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
 - Inspector fields are extracted from serde message data into name/value rows;
   text fields such as `STATUSTEXT.text` stay text.
 - Parameters are grouped by the first segment before `_`, stripping trailing
-  digits (`BATT4_MONITOR` -> `BATT`).
+  digits (`BATT4_MONITOR` -> `BATT`). Groups with 10 or more parameters start
+  collapsed; the fold state is kept in core UI state.
+- Mission items are downloaded after the first autopilot heartbeat with
+  `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT`, kept sorted by sequence and
+  drawn as numbered waypoints plus a separate line layer. Mission editing is
+  not supported.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

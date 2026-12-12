@@ -16,14 +16,15 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - OpenStreetMap
   - Esri World Imagery satellite tiles
 - Vehicle trail from `GLOBAL_POSITION_INT`, plus separate GPS1 (`GPS_RAW_INT`) and GPS2 (`GPS2_RAW`) trails.
-- Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch.
+- Mission display: mission items are fetched with `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT` and drawn as numbered waypoints with an optional line between them.
+- Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch. Waypoints and the mission path can be hidden independently, as can each trail.
 - QGC-style MAVLink inspector:
   - every received message type, count, ID and latest fields;
   - fields are shown as plain name/value rows, with text fields rendered as text;
   - filter, pause and clear;
   - select a message type to inspect its latest decoded values.
 - `STATUSTEXT` pane with severity and timestamp.
-- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. Parameters are grouped by their first name segment (for example `BATT_CAPACITY`, `BATT_AMP_PERVLT` and `BATT4_MONITOR` all appear under `BATT`). The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
+- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. Parameters are grouped by their first name segment (for example `BATT_CAPACITY`, `BATT_AMP_PERVLT` and `BATT4_MONITOR` all appear under `BATT`). Groups with 10 or more parameters start collapsed and can be expanded or folded from the group header. The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
 - Arm/disarm toggle next to the connection status. It only appears when a vehicle heartbeat is present and sends `MAV_CMD_COMPONENT_ARM_DISARM`.
 - Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode. The selector is limited to ArduPilot vehicles because custom mode ids differ between autopilots.
 - Compact battery status in the top bar for each active battery (voltage and remaining percentage). Batteries with no valid cell data are ignored.
@@ -57,7 +58,7 @@ Run the local MAVLink simulator in another terminal:
 cargo run -p carteuv-common --example sim
 ```
 
-The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text and parameters on `udpout:127.0.0.1:14550`. It also responds to arm/disarm and flight-mode commands. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local UDP port, for example `CARTEUV_SIM_PORT=14600 cargo run -p carteuv-common --example sim`.
+The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text, parameters and a short mission on `udpout:127.0.0.1:14550`. It also responds to arm/disarm, flight-mode commands and mission requests. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local UDP port, for example `CARTEUV_SIM_PORT=14600 cargo run -p carteuv-common --example sim`.
 
 For an explicit connection without port scanning, set:
 
@@ -84,6 +85,8 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - **FORWARD** adds `udpout:` fan-out targets. Each received message is re-encoded with its original MAVLink header and sent to every target.
 - **+ / − / Follow / Fit / OSM-SAT** control the map.
 - **Vehicle / GPS1 / GPS2** show or hide each trail.
+- **Waypoints / Mission path** show or hide mission waypoints and the line between them independently.
+- Parameter group headers fold and expand their parameter list.
 - The right activity bar selects the top and bottom pane views; the bottom **SPLIT/ONE** button toggles the two-pane layout.
 
 ## Notes and limitations
@@ -94,7 +97,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
 - The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Sled is an older beta storage engine, which is acceptable here because the cache can be discarded and rebuilt at any time.
-- Mission upload, command execution, joystick control and log recording are intentionally out of scope for this step.
+- Mission editing/upload, command execution, joystick control and log recording are intentionally out of scope for this step. Missions are downloaded and displayed read-only.
 
 ## License
 

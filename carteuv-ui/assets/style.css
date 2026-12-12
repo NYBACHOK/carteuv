@@ -613,12 +613,33 @@ body {
 }
 .param-group-title {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   padding: 4px 8px;
   background: #0d1117;
+  border: none;
+  text-align: left;
   color: #93c5fd;
   font-size: 10px;
   font-weight: 600;
+  cursor: pointer;
+}
+.param-group-title:hover {
+  background: #111827;
+}
+.param-group-title .count {
+  margin-left: auto;
+}
+.param-group-caret {
+  width: 10px;
+  color: #64748b;
+}
+.mission-seq {
+  fill: #e9d5ff;
+  font-family: monospace;
+  font-size: 7px;
+  pointer-events: none;
 }
 .list-row {
   padding: 5px 8px;

@@ -2,6 +2,7 @@
 
 pub mod link;
 pub mod messages;
+pub mod mission;
 pub mod params;
 pub mod scan;
 pub mod shell;

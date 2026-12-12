@@ -178,7 +178,7 @@ fn pane_body(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
     match view {
         RightView::Inspector => inspector_body(vm, shell),
         RightView::Messages => messages_body(vm),
-        RightView::Params => params_body(vm),
+        RightView::Params => params_body(vm, shell),
     }
 }
 
@@ -253,7 +253,7 @@ fn messages_body(vm: &ViewModel) -> Element {
     }
 }
 
-fn params_body(vm: &ViewModel) -> Element {
+fn params_body(vm: &ViewModel, shell: &Shell) -> Element {
     rsx! {
         if vm.param_count == 0 {
             div { class: "empty",
@@ -262,16 +262,28 @@ fn params_body(vm: &ViewModel) -> Element {
         }
         for group in vm.param_groups.iter() {
             div { class: "param-group", key: "{group.name}",
-                div { class: "param-group-title",
+                button {
+                    class: "param-group-title",
+                    title: if group.collapsed { "Expand parameter group" } else { "Collapse parameter group" },
+                    onclick: {
+                        let shell = shell.clone();
+                        let name = group.name.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::ToggleParamGroup(name.clone())))
+                    },
+                    span { class: "param-group-caret",
+                        if group.collapsed { "▸" } else { "▾" }
+                    }
                     span { "{group.name}" }
                     span { class: "count", "{group.params.len()}" }
                 }
-                for param in group.params.iter() {
-                    div { class: "list-row", key: "{param.name}",
-                        span { "{param.name}" }
-                        span {
-                            span { class: "value", "{format_value(param.value)}" }
-                            span { class: "muted", "  {param.value_type}" }
+                if !group.collapsed {
+                    for param in group.params.iter() {
+                        div { class: "list-row", key: "{param.name}",
+                            span { "{param.name}" }
+                            span {
+                                span { class: "value", "{format_value(param.value)}" }
+                                span { class: "muted", "  {param.value_type}" }
+                            }
                         }
                     }
                 }

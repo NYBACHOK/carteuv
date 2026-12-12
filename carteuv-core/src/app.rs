@@ -173,6 +173,12 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::ToggleGps2Trail => {
                     model.map.show_gps2 = !model.map.show_gps2;
                 }
+                UiEvent::ToggleMissionWaypoints => {
+                    model.map.show_mission = !model.map.show_mission;
+                }
+                UiEvent::ToggleMissionLine => {
+                    model.map.show_mission_line = !model.map.show_mission_line;
+                }
                 UiEvent::ClearTrails => {
                     model.map.vehicle_trail.clear();
                     model.map.gps1_trail.clear();
@@ -250,6 +256,13 @@ impl crux_core::App for CarteuvApp {
                     model.param_filter = value;
                     model.refresh_param_groups();
                 }
+                UiEvent::ToggleParamGroup(name) => {
+                    if let Some(group) = model.param_groups.iter().find(|group| group.name == name)
+                    {
+                        model.param_group_folds.insert(name, !group.collapsed);
+                        model.refresh_param_groups();
+                    }
+                }
 
                 UiEvent::RightSelectTop(view) => {
                     model.right.top = view;
@@ -271,6 +284,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
                     model.batteries.clear();
+                    model.map.mission.clear();
                     model.connection.detail = format!("Connecting to {url}…");
                 }
                 LinkEvent::Connected {
@@ -295,6 +309,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
                     model.batteries.clear();
+                    model.map.mission.clear();
                     model.stats = Stats::default();
                 }
                 LinkEvent::Error(error) => {
@@ -304,6 +319,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.params_requested = false;
                     model.connection.mode_menu_open = false;
                     model.batteries.clear();
+                    model.map.mission.clear();
                     model.stats = Stats::default();
                 }
             },
@@ -372,6 +388,12 @@ impl crux_core::App for CarteuvApp {
             Event::Param(param) => {
                 model.params.insert(param.name.clone(), param);
                 model.refresh_param_groups();
+            }
+            Event::MissionItem(item) => {
+                model.map.upsert_mission_item(item);
+            }
+            Event::MissionCleared => {
+                model.map.mission.clear();
             }
             Event::Heartbeat(info) => {
                 let target_changed = model.connection.system_id != Some(info.system_id)
