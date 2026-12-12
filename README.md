@@ -17,7 +17,8 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - Esri World Imagery satellite tiles
 - Vehicle trail from `GLOBAL_POSITION_INT`, plus separate GPS1 (`GPS_RAW_INT`) and GPS2 (`GPS2_RAW`) trails.
 - Mission display: mission items are fetched with `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT` and drawn as numbered waypoints with an optional line between them.
-- GStreamer video panel on the left, with two independently split/selectable feeds. Each feed accepts an RTSP stream or a UDP/RTP stream carrying H.264 or H.265.
+- GStreamer video on the left of the map. The **VID** tab opens the video view on request; **SPLIT** shows video and map side by side horizontally (not stacked), while **ONE** shows the selected tab full-width.
+- Two camera tabs (`CAM1`, `CAM2`), each with its own editable RTSP or UDP/RTP source, H.264/H.265 selector, and **Start/Restart/Stop** buttons. Both default to local RTSP, and no pipeline starts until you press Start. If both cameras are running they are stacked vertically inside the video pane.
 - Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch. Waypoints and the mission path can be hidden independently, as can each trail.
 - QGC-style MAVLink inspector:
   - every received message type, count, ID and latest fields;
@@ -71,28 +72,25 @@ CARTEUV_CONNECTION=udpin:0.0.0.0:14600 cargo run
 
 ### Video
 
-The left video panel is driven by GStreamer. Configure up to two feeds with
-environment variables:
+The left video view is driven by GStreamer. Open it with the **VID** tab or use
+**SPLIT** to display video and map side by side horizontally. Each camera tab
+has an editable source field:
 
-```bash
-# RTSP, H.264/H.265 auto-detected by decodebin:
-CARTEUV_VIDEO_URL='rtsp://user:password@camera.example/stream' cargo run
+- `rtsp://127.0.0.1:8554/cam1` (CAM1 default)
+- `rtsp://127.0.0.1:8554/cam2` (CAM2 default)
+- `udp://0.0.0.0:5600` for UDP/RTP input
 
-# UDP/RTP carrying H.264 (default codec):
-CARTEUV_VIDEO_URL='udp://0.0.0.0:5600' cargo run
+Use the **H264/H265** button to choose the UDP payload codec (default H.264).
+Press **Start** to open that camera, **Restart** to apply a changed source, and
+**Stop** to close it. No GStreamer pipeline is opened at startup or merely by
+selecting a tab. If both cameras are running, their previews are stacked
+vertically in the video pane. RTSP sources are auto-detected by GStreamer
+`decodebin`; the codec button only affects UDP.
 
-# UDP/RTP carrying H.265 on the second feed:
-CARTEUV_VIDEO_URL_2='udp://0.0.0.0:5601' \
-CARTEUV_VIDEO_CODEC_2=h265 \
-cargo run
-```
-
-`CARTEUV_VIDEO_CODEC` / `CARTEUV_VIDEO_CODEC_2` accept `h264` (default) or
-`h265`. Leave a URL unset to show “No GStreamer source configured” in that
-pane. The GStreamer runtime must provide `rtspsrc`, `rtp*pay/depay`,
-`decodebin`, `videoconvert`, `videoscale`, `videorate` and `jpegenc`, plus an
-H.264/H.265 decoder (usually `gstreamer1.0-libav` on Linux or the GStreamer
-runtime from gstreamer.freedesktop.org on Windows/macOS).
+The GStreamer runtime must provide `rtspsrc`, `rtp*pay/depay`, `decodebin`,
+`videoconvert`, `videoscale`, `videorate` and `jpegenc`, plus an H.264/H.265
+decoder (usually `gstreamer1.0-libav` on Linux or the GStreamer runtime from
+gstreamer.freedesktop.org on Windows/macOS).
 
 Video is decoded and re-encoded to a small JPEG feed for the Dioxus UI. This
 keeps the renderer-independent image path but adds a small amount of CPU and
@@ -133,6 +131,8 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - **Vehicle / GPS1 / GPS2** show or hide each trail.
 - **Waypoints / Mission path** show or hide mission waypoints and the line between them independently.
 - Parameter group headers fold and expand their parameter list.
+- The left **VID / MAP** tabs select the full-width main view; **SPLIT/ONE** toggles the horizontal video + map split.
+- **CAM1 / CAM2** select a camera tab; edit its URL, choose H.264/H.265 and press **Start** (or **Restart** / **Stop**). Running cameras are stacked vertically.
 - The right activity bar selects the top and bottom pane views; the bottom **SPLIT/ONE** button toggles the two-pane layout.
 
 ## Notes and limitations
@@ -144,7 +144,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
 - The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Sled is an older beta storage engine, which is acceptable here because the cache can be discarded and rebuilt at any time.
 - Mission editing/upload, command execution, joystick control and log recording are intentionally out of scope for this step. Missions are downloaded and displayed read-only.
-- Video display is read-only. There is no recording, codec selection UI, or bundled GStreamer runtime; feeds are configured through environment variables.
+- Video display is read-only. There is no audio, recording or bundled GStreamer runtime. Sources default to local RTSP and can be changed in each camera tab.
 
 ## License
 

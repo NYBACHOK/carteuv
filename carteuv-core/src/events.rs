@@ -5,7 +5,7 @@
 //! logic testable and independent from the transport.
 
 use crate::model::{
-    BatteryInfo, GeoPoint, GpsSample, MapSource, MessageSample, MissionItem, ParamValue,
+    BatteryInfo, GeoPoint, GpsSample, MainPane, MapSource, MessageSample, MissionItem, ParamValue,
     PositionSample, RightView, ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
     VideoChannel, VideoFrame,
 };
@@ -114,7 +114,11 @@ pub enum UiEvent {
     RightSelectBottom(RightView),
     RightToggleSplit,
 
-    VideoSelectTop(VideoChannel),
-    VideoSelectBottom(VideoChannel),
-    VideoToggleSplit,
+    MainSelect(MainPane),
+    MainToggleSplit,
+    VideoSelectChannel(VideoChannel),
+    VideoSourceChanged { channel: VideoChannel, url: String },
+    VideoStart(VideoChannel),
+    VideoStop(VideoChannel),
+    VideoCodecToggle(VideoChannel),
 }

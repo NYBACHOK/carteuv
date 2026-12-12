@@ -15,10 +15,10 @@ pub use effects::Effect;
 pub use events::{Event, LinkEvent, UiEvent};
 pub use model::{
     BatteryInfo, ConnectionModel, FlightMode, GeoPoint, GpsSample, GpsSource, InspectorModel,
-    InspectorView, LinkPhase, MAP_VIEW_HEIGHT, MAP_VIEW_WIDTH, MapModel, MapSource, MapTileView,
-    MapView, MessageField, MessageInfo, MessageSample, MissionItem, MissionItemView, Model,
-    ParamValue, PositionSample, RightPanelModel, RightView, ScanPort, ScanResult, Stats,
-    StatusText, TILE_SIZE, TileData, TileKey, TileRequest, TrailView, VehicleInfo, VideoChannel,
-    VideoFrame, VideoModel, VideoPaneView, VideoPanelModel, VideoPanelView, ViewModel,
-    flight_mode_label, flight_modes_for,
+    InspectorView, LinkPhase, MAP_VIEW_HEIGHT, MAP_VIEW_WIDTH, MainPane, MainViewModel, MapModel,
+    MapSource, MapTileView, MapView, MessageField, MessageInfo, MessageSample, MissionItem,
+    MissionItemView, Model, ParamValue, PositionSample, RightPanelModel, RightView, ScanPort,
+    ScanResult, Stats, StatusText, TILE_SIZE, TileData, TileKey, TileRequest, TrailView,
+    VehicleInfo, VideoChannel, VideoCodec, VideoFrame, VideoModel, VideoPaneView, VideoPanelView,
+    VideoSourceConfig, ViewModel, default_video_source, flight_mode_label, flight_modes_for,
 };

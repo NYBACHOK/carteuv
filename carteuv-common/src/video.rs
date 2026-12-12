@@ -1,21 +1,27 @@
 //! `GStreamer` video capture for the left-hand video panel.
 //!
-//! Each configured source is turned into a small JPEG appsink feed. Frames are
-//! converted to data URLs and sent through the shell event channel, so the UI
-//! stays renderer-agnostic (the same images work in the native and webview
-//! builds).
+//! Each source is turned into a small JPEG appsink feed. Frames are converted
+//! to data URLs and sent through the shell event channel, so the UI stays
+//! renderer-agnostic (the same images work in the native and webview builds).
 //!
-//! Sources are RTSP or UDP/RTP streams carrying H.264 or H.265. Configure them
-//! with `CARTEUV_VIDEO_URL` and `CARTEUV_VIDEO_URL_2`; UDP streams use
-//! `CARTEUV_VIDEO_CODEC` / `CARTEUV_VIDEO_CODEC_2` to select `h264` (default)
-//! or `h265`.
+//! Sources are RTSP or UDP/RTP streams carrying H.264 or H.265. The URL and
+//! codec are edited in the video pane and applied with a [`VideoOperation`]
+//! effect. Each feed gets one automatic retry after a pipeline error.
+
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use carteuv_core::{Event, VideoChannel, VideoFrame};
+use carteuv_core::{Event, VideoChannel, VideoCodec, VideoFrame, VideoSourceConfig};
 use futures::StreamExt;
 use gstreamer::{glib::object::Cast, prelude::*};
 use gstreamer_app::{AppSink, AppSinkCallbacks};
-use tokio::{runtime::Handle, sync::mpsc};
+use tokio::{runtime::Handle, sync::mpsc, time};
 use tracing::{debug, info, warn};
 
 const VIDEO_WIDTH: i32 = 480;
@@ -23,157 +29,132 @@ const VIDEO_HEIGHT: i32 = 270;
 const VIDEO_FPS: i32 = 12;
 const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 const JPEG_QUALITY: i32 = 70;
-
-#[derive(Debug, Clone, Copy)]
-enum VideoCodec {
-    H264,
-    H265,
-}
-
-impl VideoCodec {
-    fn parse(variable: &str) -> Self {
-        match std::env::var(variable)
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "h265" | "hevc" => Self::H265,
-            _ => Self::H264,
-        }
-    }
-
-    fn encoding_name(self) -> &'static str {
-        match self {
-            Self::H264 => "H264",
-            Self::H265 => "H265",
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-enum VideoSource {
-    Rtsp(String),
-    Udp {
-        host: Option<String>,
-        port: u16,
-        codec: VideoCodec,
-    },
-}
+const RETRY_DELAY: Duration = Duration::from_secs(2);
 
 /// Owns the running `GStreamer` pipelines for the lifetime of the shell.
 pub struct VideoClient {
-    pipelines: Vec<gstreamer::Pipeline>,
+    events: mpsc::Sender<Event>,
+    handle: Handle,
+    pipelines: Mutex<[Option<gstreamer::Pipeline>; VideoChannel::ALL.len()]>,
+    sources: Mutex<[VideoSourceConfig; VideoChannel::ALL.len()]>,
+    generations: [AtomicU64; VideoChannel::ALL.len()],
 }
 
 impl VideoClient {
-    /// Start the configured video feeds.
-    ///
-    /// `CARTEUV_VIDEO_URL` configures the first feed and
-    /// `CARTEUV_VIDEO_URL_2` the second. Supported values are
-    /// `rtsp://…` and `udp://host:port`. UDP feeds are decoded as RTP and use
-    /// `CARTEUV_VIDEO_CODEC` / `CARTEUV_VIDEO_CODEC_2` (`h264` or `h265`).
+    /// Create the client. No pipeline is opened until the user starts a camera.
     #[must_use]
-    pub fn start(events: &mpsc::Sender<Event>, handle: &Handle) -> Self {
+    pub fn start(events: &mpsc::Sender<Event>, handle: &Handle) -> Arc<Self> {
+        let client = Arc::new(Self {
+            events: events.clone(),
+            handle: handle.clone(),
+            pipelines: Mutex::new(std::array::from_fn(|_| None)),
+            sources: Mutex::new(std::array::from_fn(|index| {
+                carteuv_core::default_video_source(VideoChannel::from_index(index))
+            })),
+            generations: std::array::from_fn(|_| AtomicU64::new(0)),
+        });
+
         if let Err(error) = gstreamer::init() {
             let message = format!("failed to initialise GStreamer: {error}");
             warn!("{message}");
             send_error(events, VideoChannel::One, message.clone());
             send_error(events, VideoChannel::Two, message);
-            return Self {
-                pipelines: Vec::new(),
-            };
         }
 
-        let sources = [
-            (
-                VideoChannel::One,
-                video_source("CARTEUV_VIDEO_URL", "CARTEUV_VIDEO_CODEC"),
-            ),
-            (
-                VideoChannel::Two,
-                video_source("CARTEUV_VIDEO_URL_2", "CARTEUV_VIDEO_CODEC_2"),
-            ),
-        ];
-        let mut pipelines = Vec::new();
+        client
+    }
 
-        for (channel, source) in sources {
-            let Some(source) = source else {
-                send_error(events, channel, "No GStreamer source configured".to_owned());
-                continue;
-            };
+    /// Open or restart the pipeline for one channel.
+    pub fn set_source(self: &Arc<Self>, channel: VideoChannel, source: &VideoSourceConfig) {
+        self.apply_source(channel, source, true);
+    }
 
-            match start_pipeline(events.clone(), handle, channel, &source) {
-                Ok(pipeline) => pipelines.push(pipeline),
-                Err(error) => {
-                    warn!(channel = channel.label(), %error, "failed to start GStreamer video");
-                    send_error(events, channel, error.to_string());
-                }
+    /// Stop the pipeline for one channel.
+    pub fn stop(&self, channel: VideoChannel) {
+        let index = channel.index();
+        self.generations[index].fetch_add(1, Ordering::Relaxed);
+
+        if let Some(pipeline) = self.lock_pipelines()[index].take() {
+            let _ = pipeline.set_state(gstreamer::State::Null);
+        }
+    }
+
+    fn apply_source(
+        self: &Arc<Self>,
+        channel: VideoChannel,
+        source: &VideoSourceConfig,
+        retry: bool,
+    ) {
+        let index = channel.index();
+        let generation = self.generations[index].fetch_add(1, Ordering::Relaxed) + 1;
+        self.lock_sources()[index] = source.clone();
+
+        let previous = self.lock_pipelines()[index].take();
+        if let Some(previous) = previous {
+            let _ = previous.set_state(gstreamer::State::Null);
+        }
+
+        match start_pipeline(
+            self.events.clone(),
+            &self.handle,
+            channel,
+            source,
+            generation,
+            retry,
+            Arc::downgrade(self),
+        ) {
+            Ok(pipeline) => {
+                self.lock_pipelines()[index] = Some(pipeline);
+            }
+            Err(error) => {
+                let error = redact_credentials(&format!("{error:#}"));
+                warn!(
+                    channel = channel.label(),
+                    error, "failed to start GStreamer video"
+                );
+                send_error(&self.events, channel, error);
             }
         }
+    }
 
-        Self { pipelines }
+    fn lock_pipelines(
+        &self,
+    ) -> MutexGuard<'_, [Option<gstreamer::Pipeline>; VideoChannel::ALL.len()]> {
+        match self.pipelines.lock() {
+            Ok(pipelines) => pipelines,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn lock_sources(&self) -> MutexGuard<'_, [VideoSourceConfig; VideoChannel::ALL.len()]> {
+        match self.sources.lock() {
+            Ok(sources) => sources,
+            Err(poisoned) => poisoned.into_inner(),
+        }
     }
 }
 
 impl Drop for VideoClient {
     fn drop(&mut self) {
-        for pipeline in &self.pipelines {
+        for pipeline in self.lock_pipelines().iter().flatten() {
             let _ = pipeline.set_state(gstreamer::State::Null);
         }
     }
-}
-
-fn video_source(url_variable: &str, codec_variable: &str) -> Option<VideoSource> {
-    let url = std::env::var(url_variable).ok()?;
-    let url = url.trim();
-
-    if url.is_empty() || url.eq_ignore_ascii_case("none") || url.eq_ignore_ascii_case("off") {
-        return None;
-    }
-
-    if url.starts_with("rtsp://") {
-        return Some(VideoSource::Rtsp(url.to_owned()));
-    }
-
-    if let Some((host, port)) = parse_udp_url(url) {
-        return Some(VideoSource::Udp {
-            host,
-            port,
-            codec: VideoCodec::parse(codec_variable),
-        });
-    }
-
-    warn!(url, "unsupported video URL; expected rtsp:// or udp://");
-    None
-}
-
-fn parse_udp_url(url: &str) -> Option<(Option<String>, u16)> {
-    let authority = url.strip_prefix("udp://")?;
-    let authority = authority.split('/').next().unwrap_or(authority);
-    let (host, port) = authority.rsplit_once(':')?;
-    let port = port.parse::<u16>().ok()?;
-    let host = host.trim();
-    let host = if host.is_empty() || host == "0.0.0.0" || host == "*" {
-        None
-    } else {
-        Some(host.to_owned())
-    };
-
-    Some((host, port))
 }
 
 fn start_pipeline(
     events: mpsc::Sender<Event>,
     handle: &Handle,
     channel: VideoChannel,
-    source: &VideoSource,
+    source: &VideoSourceConfig,
+    generation: u64,
+    retry: bool,
+    client: Weak<VideoClient>,
 ) -> anyhow::Result<gstreamer::Pipeline> {
-    let pipeline_description = pipeline_description(source);
+    let pipeline_description = pipeline_description(source)?;
 
     info!(
         channel = channel.label(),
-        pipeline = %pipeline_description,
         "starting GStreamer video pipeline"
     );
 
@@ -231,41 +212,99 @@ fn start_pipeline(
         ));
     }
 
-    watch_bus(handle, events, channel, &pipeline);
+    watch_bus(
+        handle,
+        events,
+        channel,
+        &pipeline,
+        source.clone(),
+        generation,
+        retry,
+        client,
+    );
 
     Ok(pipeline)
 }
 
-fn pipeline_description(source: &VideoSource) -> String {
-    let input = match source {
-        VideoSource::Rtsp(location) => {
-            format!(
+fn pipeline_description(source: &VideoSourceConfig) -> anyhow::Result<String> {
+    let input = rtsp_url(&source.url).map_or_else(
+        || {
+            parse_udp_url(&source.url)
+                .map(|(host, port)| {
+                    let address = host
+                        .as_deref()
+                        .map(|host| format!("address=\"{}\" ", escape_location(host)))
+                        .unwrap_or_default();
+                    format!(
+                        "udpsrc {address}port={port} reuse=true \
+                         caps=\"application/x-rtp,media=(string)video,\
+                         encoding-name=(string){},clock-rate=(int)90000\" ! \
+                         rtpjitterbuffer latency=200 ! decodebin",
+                        encoding_name(source.codec)
+                    )
+                })
+                .ok_or_else(|| {
+                    anyhow::anyhow!("unsupported video URL; expected rtsp:// or udp://host:port")
+                })
+        },
+        |location| {
+            Ok(format!(
                 "rtspsrc location=\"{}\" latency=200 ! decodebin",
-                location.replace('"', "\\\"")
-            )
-        }
-        VideoSource::Udp { host, port, codec } => {
-            let address = host
-                .as_deref()
-                .map(|host| format!("address={host} "))
-                .unwrap_or_default();
-            format!(
-                "udpsrc {address}port={port} reuse=true \
-                 caps=\"application/x-rtp,media=(string)video,\
-                 encoding-name=(string){},clock-rate=(int)90000\" ! \
-                 rtpjitterbuffer latency=200 ! decodebin",
-                codec.encoding_name()
-            )
-        }
-    };
+                escape_location(location)
+            ))
+        },
+    )?;
 
-    format!(
+    Ok(format!(
         "{input} ! queue max-size-buffers=2 leaky=downstream ! \
          videoconvert ! videoscale add-borders=true ! videorate ! \
          video/x-raw,format=RGB,width={VIDEO_WIDTH},height={VIDEO_HEIGHT},framerate={VIDEO_FPS}/1 ! \
          jpegenc quality={JPEG_QUALITY} ! \
          appsink name=sink max-buffers=1 drop=true sync=false emit-signals=true"
-    )
+    ))
+}
+
+fn rtsp_url(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_once("://")?;
+
+    scheme.eq_ignore_ascii_case("rtsp").then_some(rest)
+}
+
+fn encoding_name(codec: VideoCodec) -> &'static str {
+    match codec {
+        VideoCodec::H264 => "H264",
+        VideoCodec::H265 => "H265",
+    }
+}
+
+fn escape_location(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn parse_udp_url(url: &str) -> Option<(Option<String>, u16)> {
+    let (scheme, rest) = url.split_once("://")?;
+
+    if !scheme.eq_ignore_ascii_case("udp") {
+        return None;
+    }
+
+    let authority = rest.split('/').next().unwrap_or(rest);
+
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let (host, port) = rest.split_once("]:")?;
+        (host.to_owned(), port)
+    } else {
+        let (host, port) = authority.rsplit_once(':')?;
+        (host.to_owned(), port)
+    };
+    let port = port.parse::<u16>().ok()?;
+    let host = host.trim();
+
+    if host.is_empty() || host == "0.0.0.0" || host == "*" {
+        Some((None, port))
+    } else {
+        Some((Some(host.to_owned()), port))
+    }
 }
 
 fn frame_from_sample(channel: VideoChannel, sample: &gstreamer::Sample) -> Option<VideoFrame> {
@@ -285,16 +324,47 @@ fn frame_from_sample(channel: VideoChannel, sample: &gstreamer::Sample) -> Optio
     })
 }
 
+fn redact_credentials(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+
+    while let Some(position) = rest.find("://") {
+        let (prefix, tail) = rest.split_at(position + 3);
+        output.push_str(prefix);
+
+        if let Some(at) = tail.find('@') {
+            let (userinfo, suffix) = tail.split_at(at);
+            if !userinfo.contains([' ', '"', '\n', '\r']) {
+                output.push_str("***");
+                rest = suffix;
+                continue;
+            }
+        }
+
+        rest = tail;
+    }
+
+    output.push_str(rest);
+    output
+}
+
+#[allow(clippy::too_many_arguments)]
 fn watch_bus(
     handle: &Handle,
     events: mpsc::Sender<Event>,
     channel: VideoChannel,
     pipeline: &gstreamer::Pipeline,
+    source: VideoSourceConfig,
+    generation: u64,
+    retry: bool,
+    client: Weak<VideoClient>,
 ) {
     let Some(bus) = pipeline.bus() else {
         return;
     };
     let mut stream = bus.stream();
+    let handle = handle.clone();
+    let task_handle = handle.clone();
 
     handle.spawn(async move {
         while let Some(message) = stream.next().await {
@@ -303,7 +373,7 @@ fn watch_bus(
                     let detail = error
                         .debug()
                         .map_or_else(String::new, |debug| format!(" ({debug})"));
-                    let text = format!("{}{detail}", error.error());
+                    let text = redact_credentials(&format!("{}{detail}", error.error()));
                     warn!(channel = channel.label(), "{text}");
                     let _ = events
                         .send(Event::VideoError {
@@ -311,6 +381,8 @@ fn watch_bus(
                             error: text,
                         })
                         .await;
+                    retry_pipeline(&task_handle, channel, &source, generation, retry, &client);
+                    break;
                 }
                 gstreamer::MessageView::Eos(_) => {
                     let _ = events
@@ -319,9 +391,36 @@ fn watch_bus(
                             error: "Video stream ended".to_owned(),
                         })
                         .await;
+                    retry_pipeline(&task_handle, channel, &source, generation, retry, &client);
+                    break;
                 }
                 _ => {}
             }
+        }
+    });
+}
+
+fn retry_pipeline(
+    handle: &Handle,
+    channel: VideoChannel,
+    source: &VideoSourceConfig,
+    generation: u64,
+    retry: bool,
+    client: &Weak<VideoClient>,
+) {
+    if !retry {
+        return;
+    }
+
+    let Some(client) = client.upgrade() else {
+        return;
+    };
+    let source = source.clone();
+    handle.clone().spawn(async move {
+        time::sleep(RETRY_DELAY).await;
+
+        if client.generations[channel.index()].load(Ordering::Relaxed) == generation {
+            client.apply_source(channel, &source, false);
         }
     });
 }

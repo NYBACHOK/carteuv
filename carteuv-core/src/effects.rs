@@ -2,7 +2,7 @@
 
 use crux_core::{capability::Operation, render::RenderOperation};
 
-use crate::model::{ScanResult, TileRequest};
+use crate::model::{ScanResult, TileRequest, VideoChannel, VideoSourceConfig};
 
 #[derive(Debug, Clone)]
 pub struct ScanPortsOperation;
@@ -70,6 +70,25 @@ impl Operation for FetchTilesOperation {
     type Output = ();
 }
 
+#[derive(Debug, Clone)]
+pub struct VideoOperation {
+    pub channel: VideoChannel,
+    pub source: VideoSourceConfig,
+}
+
+impl Operation for VideoOperation {
+    type Output = ();
+}
+
+#[derive(Debug, Clone)]
+pub struct VideoStopOperation {
+    pub channel: VideoChannel,
+}
+
+impl Operation for VideoStopOperation {
+    type Output = ();
+}
+
 /// Effects requested by the core.
 ///
 /// All variants are fire-and-forget notifications sent with
@@ -90,6 +109,8 @@ pub enum Effect {
     RequestParams(RequestParamsOperation),
     SetForwarding(SetForwardingOperation),
     FetchTiles(FetchTilesOperation),
+    Video(VideoOperation),
+    VideoStop(VideoStopOperation),
     ArmDisarm(ArmDisarmOperation),
     SetMode(SetModeOperation),
 }

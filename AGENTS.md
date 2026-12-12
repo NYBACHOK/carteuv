@@ -184,11 +184,15 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT`, kept sorted by sequence and
   drawn as numbered waypoints plus a separate line layer. Mission editing is
   not supported.
-- Video feeds are configured with `CARTEUV_VIDEO_URL` / `CARTEUV_VIDEO_URL_2`
-  (`rtsp://` or `udp://host:port`) and `CARTEUV_VIDEO_CODEC[_2]` (`h264` or
-  `h265`). The shell decodes with GStreamer, re-encodes frames as JPEG data URLs
-  and sends `VideoFrame` events; the core stores one frame per channel and the
-  left panel renders it. There is no audio path and no bundled GStreamer
+- Video feeds are configured in the UI. Each camera tab (`CAM1`, `CAM2`) has a
+  URL (`rtsp://` or `udp://host:port`) and an H.264/H.265 codec choice, both
+  defaulting to local RTSP. No GStreamer pipeline is opened at startup or just
+  by selecting a tab: the Start button sends a `VideoOperation` effect, and Stop
+  sends `VideoStopOperation`. The shell replaces that channel's pipeline,
+  re-encodes frames as JPEG data URLs and sends `VideoFrame` events. Running
+  cameras are stacked vertically in the video pane; the main view shows video
+  or map full-width, or both side by side horizontally
+  (`MainPane`/`MainViewModel`). There is no audio path and no bundled GStreamer
   runtime.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use carteuv_common::Shell;
-use carteuv_core::{Event, LinkPhase, UiEvent, ViewModel, flight_modes_for};
+use carteuv_core::{Event, LinkPhase, MainPane, UiEvent, ViewModel, flight_modes_for};
 use dioxus::prelude::*;
 
 use crate::{
@@ -39,9 +39,17 @@ pub fn Carteuv() -> Element {
         div { class: "app",
             TopBar { vm: vm.clone() }
             div { class: "workspace",
-                LeftBar {}
-                VideoPanel { vm: vm.clone() }
-                MapPanel { vm: vm.clone() }
+                LeftBar { vm: vm.clone() }
+                div { class: "main-area",
+                    if vm.main_view.split {
+                        VideoPanel { vm: vm.clone() }
+                        MapPanel { vm: vm.clone() }
+                    } else if vm.main_view.selected == MainPane::Video {
+                        VideoPanel { vm: vm.clone() }
+                    } else {
+                        MapPanel { vm: vm.clone() }
+                    }
+                }
                 RightPanel { vm }
             }
         }
@@ -277,8 +285,51 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 }
 
 #[component]
-fn LeftBar() -> Element {
+fn LeftBar(vm: Arc<ViewModel>) -> Element {
+    let shell = use_context::<Shell>();
+    let video_active = vm.main_view.selected == MainPane::Video;
+    let map_active = vm.main_view.selected == MainPane::Map;
+    let split_label = if vm.main_view.split { "ONE" } else { "SPLIT" };
+    let split_title = if vm.main_view.split {
+        "Collapse to a single main view"
+    } else {
+        "Show video and map side by side"
+    };
+
     rsx! {
-        aside { class: "bar" }
+        aside { class: "bar left",
+            div { class: "bar-group",
+                button {
+                    class: if video_active { "bar-btn active" } else { "bar-btn" },
+                    title: "Show the video view",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Video)))
+                    },
+                    "VID"
+                }
+                button {
+                    class: if map_active { "bar-btn active" } else { "bar-btn" },
+                    title: "Show the map view",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Map)))
+                    },
+                    "MAP"
+                }
+            }
+
+            div { class: "bar-group",
+                button {
+                    class: "bar-btn split",
+                    title: "{split_title}",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::MainToggleSplit))
+                    },
+                    "{split_label}"
+                }
+            }
+        }
     }
 }

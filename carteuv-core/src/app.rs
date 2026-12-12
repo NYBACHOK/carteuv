@@ -8,14 +8,15 @@ use crate::{
     effects::{
         ArmDisarmOperation, ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation,
         RequestParamsOperation, ScanPortsOperation, SetForwardingOperation, SetModeOperation,
+        VideoOperation, VideoStopOperation,
     },
     events::{Event, LinkEvent, UiEvent},
     geo::{
         all_view_points, build_map_view, clamp_zoom, fit_view, missing_tile_requests, pan_center,
     },
     model::{
-        GeoPoint, GpsSample, InspectorView, LinkPhase, MapSource, MessageInfo, Model, Stats,
-        VideoChannel, VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
+        GeoPoint, GpsSample, InspectorView, LinkPhase, MainPane, MapSource, MessageInfo, Model,
+        Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
     },
 };
 
@@ -274,14 +275,40 @@ impl crux_core::App for CarteuvApp {
                     model.right.split = !model.right.split;
                 }
 
-                UiEvent::VideoSelectTop(channel) => {
-                    model.video_panel.top = channel;
+                UiEvent::MainSelect(pane) => {
+                    model.main_view.selected = pane;
                 }
-                UiEvent::VideoSelectBottom(channel) => {
-                    model.video_panel.bottom = channel;
+                UiEvent::MainToggleSplit => {
+                    model.main_view.split = !model.main_view.split;
                 }
-                UiEvent::VideoToggleSplit => {
-                    model.video_panel.split = !model.video_panel.split;
+                UiEvent::VideoSelectChannel(channel) => {
+                    model.video_editing = channel;
+                }
+                UiEvent::VideoSourceChanged { channel, url } => {
+                    model.video.sources[channel.index()].url = url;
+                }
+                UiEvent::VideoCodecToggle(channel) => {
+                    let source = &mut model.video.sources[channel.index()];
+                    source.codec = source.codec.toggled();
+                }
+                UiEvent::VideoStart(channel) => {
+                    let index = channel.index();
+                    model.video.running[index] = true;
+                    model.video.frames[index] = None;
+                    model.video.errors[index] = None;
+                    let source = model.video.sources[index].clone();
+                    let command: Command<Effect, Event> =
+                        Command::notify_shell(VideoOperation { channel, source }).into();
+                    commands.push(command);
+                }
+                UiEvent::VideoStop(channel) => {
+                    let index = channel.index();
+                    model.video.running[index] = false;
+                    model.video.frames[index] = None;
+                    model.video.errors[index] = None;
+                    let command: Command<Effect, Event> =
+                        Command::notify_shell(VideoStopOperation { channel }).into();
+                    commands.push(command);
                 }
             },
             Event::Link(link) => match link {
@@ -407,11 +434,22 @@ impl crux_core::App for CarteuvApp {
             }
             Event::VideoFrame(frame) => {
                 let index = frame.channel.index();
-                model.video.errors[index] = None;
-                model.video.frames[index] = Some(frame);
+
+                if model.video.running[index]
+                    && (model.main_view.split || model.main_view.selected == MainPane::Video)
+                {
+                    model.video.errors[index] = None;
+                    model.video.frames[index] = Some(frame);
+                }
             }
             Event::VideoError { channel, error } => {
-                model.video.errors[channel.index()] = Some(error);
+                let index = channel.index();
+
+                if model.video.running[index] {
+                    // Do not leave a frozen last frame next to an error message.
+                    model.video.frames[index] = None;
+                    model.video.errors[index] = Some(error);
+                }
             }
             Event::Heartbeat(info) => {
                 let target_changed = model.connection.system_id != Some(info.system_id)
@@ -534,10 +572,12 @@ impl crux_core::App for CarteuvApp {
             statustexts: model.statustexts.clone(),
             batteries: model.batteries.values().cloned().collect(),
             video: VideoPanelView {
-                split: model.video_panel.split,
-                top: video_pane_view(model, model.video_panel.top),
-                bottom: video_pane_view(model, model.video_panel.bottom),
+                cameras: std::array::from_fn(|index| {
+                    video_pane_view(model, VideoChannel::from_index(index))
+                }),
+                editing: model.video_editing,
             },
+            main_view: model.main_view.clone(),
             param_groups: Arc::clone(&model.param_groups),
             param_count: model.param_count,
             param_filter: model.param_filter.clone(),
@@ -552,6 +592,7 @@ impl crux_core::App for CarteuvApp {
 fn video_pane_view(model: &Model, channel: VideoChannel) -> VideoPaneView {
     let index = channel.index();
     let frame = model.video.frames[index].as_ref();
+    let source = &model.video.sources[index];
 
     VideoPaneView {
         channel,
@@ -559,6 +600,9 @@ fn video_pane_view(model: &Model, channel: VideoChannel) -> VideoPaneView {
         width: frame.map(|frame| frame.width),
         height: frame.map(|frame| frame.height),
         error: model.video.errors[index].clone(),
+        source_url: source.url.clone(),
+        codec: source.codec,
+        running: model.video.running[index],
     }
 }
 

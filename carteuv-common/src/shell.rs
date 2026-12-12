@@ -56,7 +56,7 @@ impl Shell {
             handle: handle.clone(),
             link: LinkManager::new(event_tx.clone(), handle.clone()),
             tiles: TileClient::new(event_tx.clone(), handle.clone()),
-            _video: Arc::new(VideoClient::start(&event_tx, &handle)),
+            video: VideoClient::start(&event_tx, &handle),
         };
 
         runner.publish();
@@ -139,7 +139,7 @@ struct EffectRunner {
     handle: Handle,
     link: LinkManager,
     tiles: TileClient,
-    _video: Arc<VideoClient>,
+    video: Arc<VideoClient>,
 }
 
 impl EffectRunner {
@@ -206,6 +206,13 @@ impl EffectRunner {
                 }
                 Effect::FetchTiles(request) => {
                     self.tiles.fetch(request.operation.tiles);
+                }
+                Effect::Video(request) => {
+                    self.video
+                        .set_source(request.operation.channel, &request.operation.source);
+                }
+                Effect::VideoStop(request) => {
+                    self.video.stop(request.operation.channel);
                 }
             }
         }

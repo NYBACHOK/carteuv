@@ -793,7 +793,8 @@ pub struct Model {
     pub statustexts: Vec<StatusText>,
     pub batteries: BTreeMap<u8, BatteryInfo>,
     pub video: VideoModel,
-    pub video_panel: VideoPanelModel,
+    pub video_editing: VideoChannel,
+    pub main_view: MainViewModel,
     pub params: BTreeMap<String, ParamValue>,
     pub param_groups: Arc<Vec<ParamGroupView>>,
     pub param_count: usize,
@@ -891,6 +892,8 @@ pub enum VideoChannel {
 }
 
 impl VideoChannel {
+    pub const ALL: [Self; 2] = [Self::One, Self::Two];
+
     #[must_use]
     pub fn index(self) -> usize {
         match self {
@@ -914,12 +917,77 @@ impl VideoChannel {
             Self::Two => "C2",
         }
     }
+
+    #[must_use]
+    pub fn from_index(index: usize) -> Self {
+        if index == 1 { Self::Two } else { Self::One }
+    }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VideoCodec {
+    #[default]
+    H264,
+    H265,
+}
+
+impl VideoCodec {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "H264",
+            Self::H265 => "H265",
+        }
+    }
+
+    #[must_use]
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::H264 => Self::H265,
+            Self::H265 => Self::H264,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct VideoSourceConfig {
+    pub url: String,
+    pub codec: VideoCodec,
+}
+
+/// Default local RTSP feeds used until the user changes them in the UI.
+#[must_use]
+pub fn default_video_source(channel: VideoChannel) -> VideoSourceConfig {
+    let stream = match channel {
+        VideoChannel::One => "cam1",
+        VideoChannel::Two => "cam2",
+    };
+
+    VideoSourceConfig {
+        url: format!("rtsp://127.0.0.1:8554/{stream}"),
+        codec: VideoCodec::H264,
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct VideoModel {
-    pub frames: [Option<VideoFrame>; 2],
-    pub errors: [Option<String>; 2],
+    pub frames: [Option<VideoFrame>; VideoChannel::ALL.len()],
+    pub errors: [Option<String>; VideoChannel::ALL.len()],
+    pub sources: [VideoSourceConfig; VideoChannel::ALL.len()],
+    pub running: [bool; VideoChannel::ALL.len()],
+}
+
+impl Default for VideoModel {
+    fn default() -> Self {
+        Self {
+            frames: std::array::from_fn(|_| None),
+            errors: std::array::from_fn(|_| None),
+            sources: std::array::from_fn(|index| {
+                default_video_source(VideoChannel::from_index(index))
+            }),
+            running: std::array::from_fn(|_| false),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -930,19 +998,36 @@ pub struct VideoFrame {
     pub height: u32,
 }
 
-#[derive(Debug, Clone)]
-pub struct VideoPanelModel {
-    pub split: bool,
-    pub top: VideoChannel,
-    pub bottom: VideoChannel,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MainPane {
+    #[default]
+    Map,
+    Video,
 }
 
-impl Default for VideoPanelModel {
+impl MainPane {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Map => "MAP",
+            Self::Video => "VID",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MainViewModel {
+    /// Show the video and map side by side instead of one full-width pane.
+    pub split: bool,
+    /// Pane shown when split mode is collapsed.
+    pub selected: MainPane,
+}
+
+impl Default for MainViewModel {
     fn default() -> Self {
         Self {
             split: false,
-            top: VideoChannel::One,
-            bottom: VideoChannel::Two,
+            selected: MainPane::Map,
         }
     }
 }
@@ -954,27 +1039,25 @@ pub struct VideoPaneView {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub error: Option<String>,
+    pub source_url: String,
+    pub codec: VideoCodec,
+    pub running: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct VideoPanelView {
-    pub split: bool,
-    pub top: VideoPaneView,
-    pub bottom: VideoPaneView,
+    pub cameras: [VideoPaneView; VideoChannel::ALL.len()],
+    pub editing: VideoChannel,
 }
 
 impl Default for VideoPanelView {
     fn default() -> Self {
         Self {
-            split: false,
-            top: VideoPaneView {
-                channel: VideoChannel::One,
+            cameras: std::array::from_fn(|index| VideoPaneView {
+                channel: VideoChannel::from_index(index),
                 ..VideoPaneView::default()
-            },
-            bottom: VideoPaneView {
-                channel: VideoChannel::Two,
-                ..VideoPaneView::default()
-            },
+            }),
+            editing: VideoChannel::One,
         }
     }
 }
@@ -1024,6 +1107,7 @@ pub struct ViewModel {
     pub statustexts: Vec<StatusText>,
     pub batteries: Vec<BatteryInfo>,
     pub video: VideoPanelView,
+    pub main_view: MainViewModel,
     pub param_groups: Arc<Vec<ParamGroupView>>,
     pub param_count: usize,
     pub param_filter: String,

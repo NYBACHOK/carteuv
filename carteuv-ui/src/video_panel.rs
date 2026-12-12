@@ -8,45 +8,88 @@ use dioxus::prelude::*;
 pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
     let video = &vm.video;
-    let split = video.split;
-    let split_label = if split { "ONE" } else { "SPLIT" };
-    let split_title = if split {
-        "Collapse to a single video pane"
-    } else {
-        "Split between two video panes"
-    };
+    let editing = &video.cameras[video.editing.index()];
+    let running = video
+        .cameras
+        .iter()
+        .filter(|camera| camera.running)
+        .collect::<Vec<_>>();
+    let fill = !vm.main_view.split;
 
     rsx! {
-        aside { class: "video-panel",
-            div { class: "video-content",
-                if split {
-                    {video_pane(&video.top, "split-top")}
-                    {video_pane(&video.bottom, "split-bottom")}
-                } else {
-                    {video_pane(&video.top, "single")}
-                }
-            }
-
-            div { class: "bar right video-bar",
-                div { class: "bar-group",
-                    {channel_button(video.top.channel, VideoChannel::One, true, &shell)}
-                    {channel_button(video.top.channel, VideoChannel::Two, true, &shell)}
+        aside { class: if fill { "video-panel fill" } else { "video-panel" },
+            div { class: "pane video-pane single",
+                div { class: "pane-header",
+                    span { class: "pane-title", "VIDEO" }
+                    div { class: "channel-switch",
+                        for channel in VideoChannel::ALL {
+                            {channel_button(video.editing, channel, &shell)}
+                        }
+                    }
+                    span { class: "count", "{editing.channel.label()}" }
                 }
 
-                div { class: "bar-group",
-                    if split {
-                        {channel_button(video.bottom.channel, VideoChannel::One, false, &shell)}
-                        {channel_button(video.bottom.channel, VideoChannel::Two, false, &shell)}
-                        div { class: "bar-divider" }
+                div { class: "video-source",
+                    input {
+                        class: "input video-url",
+                        r#type: "text",
+                        value: "{editing.source_url}",
+                        placeholder: "rtsp://127.0.0.1:8554/cam1",
+                        spellcheck: "false",
+                        oninput: {
+                            let shell = shell.clone();
+                            let channel = editing.channel;
+                            move |event| {
+                                shell.dispatch(Event::Ui(UiEvent::VideoSourceChanged {
+                                    channel,
+                                    url: event.value(),
+                                }));
+                            }
+                        }
                     }
                     button {
-                        class: "bar-btn split",
-                        title: "{split_title}",
+                        class: "button compact",
+                        title: "Switch between H.264 and H.265 for UDP sources",
                         onclick: {
                             let shell = shell.clone();
-                            move |_| shell.dispatch(Event::Ui(UiEvent::VideoToggleSplit))
+                            let channel = editing.channel;
+                            move |_| shell.dispatch(Event::Ui(UiEvent::VideoCodecToggle(channel)))
                         },
-                        "{split_label}"
+                        "{editing.codec.label()}"
+                    }
+                    button {
+                        class: "button compact primary",
+                        disabled: editing.source_url.trim().is_empty(),
+                        title: if editing.running { "Restart this camera with the current source" } else { "Start this camera" },
+                        onclick: {
+                            let shell = shell.clone();
+                            let channel = editing.channel;
+                            move |_| shell.dispatch(Event::Ui(UiEvent::VideoStart(channel)))
+                        },
+                        if editing.running { "Restart" } else { "Start" }
+                    }
+                    if editing.running {
+                        button {
+                            class: "button compact danger",
+                            onclick: {
+                                let shell = shell.clone();
+                                let channel = editing.channel;
+                                move |_| shell.dispatch(Event::Ui(UiEvent::VideoStop(channel)))
+                            },
+                            "Stop"
+                        }
+                    }
+                }
+
+                div { class: "video-previews",
+                    if running.is_empty() {
+                        div { class: "video-placeholder",
+                            "No camera running. Choose CAM1 or CAM2 and press Start."
+                        }
+                    } else {
+                        for camera in running {
+                            {camera_preview(camera)}
+                        }
                     }
                 }
             }
@@ -54,32 +97,30 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
     }
 }
 
-fn video_pane(pane: &VideoPaneView, layout: &str) -> Element {
-    let title = pane.channel.label();
-    let resolution = match (pane.width, pane.height) {
+fn camera_preview(camera: &VideoPaneView) -> Element {
+    let resolution = match (camera.width, camera.height) {
         (Some(width), Some(height)) => format!("{width}×{height}"),
         _ => String::new(),
     };
 
     rsx! {
-        div { class: "pane video-pane {layout}",
-            div { class: "pane-header",
-                span { class: "pane-title", "{title}" }
+        div { class: "video-preview", key: "{camera.channel.label()}",
+            div { class: "video-preview-header",
+                span { "{camera.channel.label()}" }
                 if !resolution.is_empty() {
                     span { class: "count", "{resolution}" }
                 }
             }
             div { class: "video-body",
-                if let Some(data) = &pane.frame {
+                if let Some(error) = &camera.error {
+                    div { class: "video-placeholder error", "{error}" }
+                } else if let Some(data) = &camera.frame {
                     img {
                         class: "video-frame",
                         src: "{data}",
-                        alt: "{title}",
+                        alt: "{camera.channel.label()}",
                     }
-                }
-                if let Some(error) = &pane.error {
-                    div { class: "video-placeholder error", "{error}" }
-                } else if pane.frame.is_none() {
+                } else {
                     div { class: "video-placeholder", "Waiting for video…" }
                 }
             }
@@ -87,30 +128,18 @@ fn video_pane(pane: &VideoPaneView, layout: &str) -> Element {
     }
 }
 
-fn channel_button(
-    active_channel: VideoChannel,
-    channel: VideoChannel,
-    top: bool,
-    shell: &Shell,
-) -> Element {
+fn channel_button(active: VideoChannel, channel: VideoChannel, shell: &Shell) -> Element {
     let shell = shell.clone();
-    let active = channel == active_channel;
-    let event = if top {
-        UiEvent::VideoSelectTop(channel)
-    } else {
-        UiEvent::VideoSelectBottom(channel)
-    };
-    let title = if top {
-        format!("Top pane: {}", channel.label())
-    } else {
-        format!("Bottom pane: {}", channel.label())
-    };
+    let active = channel == active;
+    let title = format!("Edit {}", channel.label());
 
     rsx! {
         button {
-            class: if active { "bar-btn active" } else { "bar-btn" },
+            class: if active { "channel-btn active" } else { "channel-btn" },
             title: "{title}",
-            onclick: move |_| shell.dispatch(Event::Ui(event.clone())),
+            onclick: move |_| {
+                shell.dispatch(Event::Ui(UiEvent::VideoSelectChannel(channel)));
+            },
             "{channel.short_label()}"
         }
     }

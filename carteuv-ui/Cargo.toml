@@ -5,7 +5,7 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "MAVLink ground control station with map, inspector, parameters and GStreamer video"
+description = "MAVLink ground control station with map, telemetry, parameters and video"
 
 [features]
 default = ["native"]
@@ -24,7 +24,6 @@ path = "src/main.rs"
 
 [package.metadata.packager]
 product-name = "CarteUV"
-version = "0.1.0"
 identifier = "dev.carteuv.carteuv"
 description = "MAVLink ground control station"
 long-description = "CarteUV is a small MAVLink ground control station with an OpenStreetMap/satellite map, vehicle and GPS trails, mission display, MAVLink inspector, parameters, battery status and GStreamer video panels."
