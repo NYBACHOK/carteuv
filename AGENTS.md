@@ -21,8 +21,9 @@ real-world use.
   downloads, sled cache access and forwarding belong here.
 - `carteuv-ui` only dispatches core events and renders `ViewModel`.
 - Do not add tests unless the user asks. A dev simulator exists instead.
-- Run `cargo fmt` and `cargo clippy` after changes. The workspace denies
-  `clippy::pedantic`, so keep it clean.
+- Run `cargo fmt` and `cargo clippy` after changes. The workspace warns on
+  `clippy::pedantic`; keep the output clean and let CI promote warnings with
+  `-D warnings` if desired.
 - Commits are allowed; do not push.
 - Write code in the style of the existing crates. Prefer explicit types and
   small modules over clever abstractions.
@@ -119,8 +120,12 @@ for an undistorted map. Do not bump these casually; the map resize logic and
 window attributes API may change.
 
 The default feature is `native`. The `webview` feature compiles the same
-components with `dioxus/desktop`. Keep renderer-specific code behind `#[cfg]`
-and keep `carteuv-ui/src/viewport.rs` as the only window-size abstraction.
+components with `dioxus/desktop`; enabling both is a compile error, so select
+it with `--no-default-features --features webview`. Keep renderer-specific code
+behind `#[cfg]` and keep `carteuv-ui/src/viewport.rs` as the only window-size
+abstraction.
+
+The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
 
 ### Map and tiles
 
@@ -133,8 +138,10 @@ and keep `carteuv-ui/src/viewport.rs` as the only window-size abstraction.
   This allows prefix scans such as `tile/osm/16/` for a source/zoom zone.
 - Cache location: `dirs::cache_dir()/carteuv/tiles` (Linux:
   `~/.cache/carteuv/tiles`). Override with `CARTEUV_TILE_CACHE`.
-- The cache stores raw image bytes; MIME is detected from magic bytes. Do not
-  add a SQL dependency unless tile metadata/history actually needs querying.
+- The cache stores raw image bytes; MIME is detected from magic bytes. It is
+  intentionally unbounded on disk and safe to delete.
+- Do not add a SQL dependency unless tile metadata/history actually needs
+  querying. Sled is an older beta engine, but the cache is disposable.
 - OSM and Esri World Imagery are public raster services. Keep concurrency
   bounded and respect provider policies.
 

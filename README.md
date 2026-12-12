@@ -62,7 +62,7 @@ The UI is renderer-agnostic. To build the desktop webview variant instead of Dio
 cargo run -p carteuv-ui --no-default-features --features webview
 ```
 
-The webview build needs the platform WebView development libraries.
+The webview build needs the platform WebView development libraries. Enabling both renderer features at once is a compile error; use `--no-default-features` when selecting `webview` so the backend choice is explicit.
 
 ## Controls
 
@@ -77,8 +77,9 @@ The webview build needs the platform WebView development libraries.
 
 - Only UDP is used by the UI right now. The connection string still accepts other transports supported by the `mavlink` crate.
 - Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded.
-- The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy. Delete the cache directory to reclaim disk space.
-- The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary.
+- The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
+- The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
+- The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Sled is an older beta storage engine, which is acceptable here because the cache can be discarded and rebuilt at any time.
 - Mission upload, command execution, joystick control and log recording are intentionally out of scope for this step.
 
 ## License

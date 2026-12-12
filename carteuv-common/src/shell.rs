@@ -4,21 +4,29 @@
 //! downloads and the forwarding fan-out. The UI only dispatches events and
 //! subscribes to the latest view model.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use carteuv_core::{CarteuvApp, Event, ViewModel};
 use crux_core::Core;
 use tokio::{
     runtime::{Builder, Handle, Runtime},
-    sync::{mpsc, watch},
+    sync::{
+        mpsc::{self, error::TrySendError},
+        watch,
+    },
 };
 
 use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient};
 
+const EVENT_QUEUE_CAPACITY: usize = 4096;
+
 #[derive(Clone)]
 pub struct Shell {
-    events: mpsc::UnboundedSender<Event>,
-    views: watch::Receiver<ViewModel>,
+    events: mpsc::Sender<Event>,
+    views: watch::Receiver<Arc<ViewModel>>,
     _runtime: Arc<Runtime>,
 }
 
@@ -37,12 +45,14 @@ impl Shell {
             .expect("failed to start CarteUV shell runtime");
         let handle = runtime.handle().clone();
 
-        let (event_tx, mut event_rx) = mpsc::unbounded_channel::<Event>();
-        let (view_tx, view_rx) = watch::channel(ViewModel::default());
+        let (event_tx, mut event_rx) = mpsc::channel::<Event>(EVENT_QUEUE_CAPACITY);
+        let (view_tx, view_rx) = watch::channel(Arc::new(ViewModel::default()));
 
         let runner = EffectRunner {
             core: Arc::new(Core::<CarteuvApp>::new()),
             views: view_tx,
+            generation: Arc::new(AtomicU64::new(0)),
+            events: event_tx.clone(),
             handle: handle.clone(),
             link: LinkManager::new(event_tx.clone(), handle.clone()),
             tiles: TileClient::new(event_tx.clone(), handle),
@@ -51,13 +61,22 @@ impl Shell {
         runner.publish();
 
         let loop_runner = runner.clone();
-        runtime.spawn(async move {
+        let loop_handle = runtime.spawn(async move {
             while let Some(event) = event_rx.recv().await {
                 loop_runner.dispatch(event);
             }
         });
 
-        let _ = event_tx.send(Event::Init);
+        runtime.spawn(async move {
+            match loop_handle.await {
+                Ok(()) => tracing::debug!("CarteUV shell event loop stopped"),
+                Err(error) => {
+                    tracing::error!(error = ?error, "CarteUV shell event loop terminated");
+                }
+            }
+        });
+
+        let _ = event_tx.try_send(Event::Init);
 
         Self {
             events: event_tx,
@@ -67,18 +86,24 @@ impl Shell {
     }
 
     pub fn dispatch(&self, event: Event) {
-        if self.events.send(event).is_err() {
-            tracing::warn!("CarteUV shell event loop has stopped");
+        match self.events.try_send(event) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                tracing::debug!("CarteUV shell event queue is full; dropping UI event");
+            }
+            Err(TrySendError::Closed(_)) => {
+                tracing::warn!("CarteUV shell event loop has stopped");
+            }
         }
     }
 
     #[must_use]
-    pub fn current_view(&self) -> ViewModel {
+    pub fn current_view(&self) -> Arc<ViewModel> {
         self.views.borrow().clone()
     }
 
     #[must_use]
-    pub fn subscribe(&self) -> watch::Receiver<ViewModel> {
+    pub fn subscribe(&self) -> watch::Receiver<Arc<ViewModel>> {
         self.views.clone()
     }
 }
@@ -92,7 +117,9 @@ impl Default for Shell {
 #[derive(Clone)]
 struct EffectRunner {
     core: Arc<Core<CarteuvApp>>,
-    views: watch::Sender<ViewModel>,
+    views: watch::Sender<Arc<ViewModel>>,
+    generation: Arc<AtomicU64>,
+    events: mpsc::Sender<Event>,
     handle: Handle,
     link: LinkManager,
     tiles: TileClient,
@@ -106,7 +133,9 @@ impl EffectRunner {
     }
 
     fn publish(&self) {
-        let _ = self.views.send(self.core.view());
+        let mut view = self.core.view();
+        view.generation = self.generation.fetch_add(1, Ordering::Relaxed);
+        let _ = self.views.send(Arc::new(view));
     }
 
     fn handle_effects(&self, effects: Vec<carteuv_core::Effect>) {
@@ -115,15 +144,11 @@ impl EffectRunner {
         for effect in effects {
             match effect {
                 Effect::Render(_) => {}
-                Effect::Scan(mut request) => {
-                    let runner = self.clone();
+                Effect::Scan(_) => {
+                    let events = self.events.clone();
                     self.handle.spawn(async move {
                         let result = scan_ports().await;
-                        match runner.core.resolve(&mut request, result) {
-                            Ok(effects) => runner.handle_effects(effects),
-                            Err(error) => tracing::error!(error = ?error, "scan resolve failed"),
-                        }
-                        runner.publish();
+                        let _ = events.send(Event::ScanFinished(result)).await;
                     });
                 }
                 Effect::Connect(request) => {

@@ -52,6 +52,16 @@ impl Operation for FetchTilesOperation {
     type Output = ();
 }
 
+/// Effects requested by the core.
+///
+/// All variants are fire-and-forget notifications sent with
+/// `Command::notify_shell`; the shell must never resolve them. Progress and
+/// failures are reported back through [`Event`](crate::Event) values instead:
+///
+/// * `Scan` reports through [`Event::ScanFinished`](crate::Event::ScanFinished).
+/// * `Connect` / `Disconnect` report through [`LinkEvent`](crate::LinkEvent).
+/// * `FetchTiles` reports through [`Event::TilesLoaded`](crate::Event::TilesLoaded).
+/// * `Render`, `RequestParams` and `SetForwarding` are best-effort actions.
 #[crux_core::macros::effect]
 pub enum Effect {
     Render(RenderOperation),

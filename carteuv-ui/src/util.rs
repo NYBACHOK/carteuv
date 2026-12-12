@@ -39,8 +39,18 @@ pub fn severity_class(severity: &str) -> String {
 
 #[must_use]
 pub fn format_value(value: f32) -> String {
+    if !value.is_finite() {
+        return format!("{value}");
+    }
+
+    if value == 0.0 {
+        return "0".to_owned();
+    }
+
     if value.fract() == 0.0 && value.abs() < 1_000_000.0 {
         format!("{value:.0}")
+    } else if value.abs() < 1e-4 {
+        format!("{value}")
     } else {
         let mut text = format!("{value:.4}");
         while text.ends_with('0') {

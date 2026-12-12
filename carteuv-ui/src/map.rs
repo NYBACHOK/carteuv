@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use carteuv_common::Shell;
 use carteuv_core::{Event, MapSource, UiEvent, ViewModel};
-use dioxus::prelude::*;
+use dioxus::{html::input_data::MouseButton, prelude::*};
 
 use crate::{util::trail_points, viewport};
 
@@ -10,7 +10,7 @@ use crate::{util::trail_points, viewport};
 pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
     let map = &vm.map;
-    let mut drag_last = use_signal(|| None::<(f64, f64)>);
+    let drag_last = use_hook(|| Rc::new(RefCell::new(None::<(f64, f64)>)));
     let map_size = viewport::use_map_size();
 
     use_effect({
@@ -23,9 +23,21 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
 
     let view_box = format!("0 0 {:.1} {:.1}", map.width, map.height);
 
-    let vehicle_points = trail_points(&map.vehicle_trail.points);
-    let gps1_points = trail_points(&map.gps1_trail.points);
-    let gps2_points = trail_points(&map.gps2_trail.points);
+    let vehicle_points = if map.show_vehicle {
+        trail_points(&map.vehicle_trail.points)
+    } else {
+        String::new()
+    };
+    let gps1_points = if map.show_gps1 {
+        trail_points(&map.gps1_trail.points)
+    } else {
+        String::new()
+    };
+    let gps2_points = if map.show_gps2 {
+        trail_points(&map.gps2_trail.points)
+    } else {
+        String::new()
+    };
     let source_label = if map.source == MapSource::OpenStreetMap {
         "OSM"
     } else {
@@ -43,9 +55,7 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     };
     let gps1_layer_class = if map.show_gps1 { "layer" } else { "layer off" };
     let gps2_layer_class = if map.show_gps2 { "layer" } else { "layer off" };
-    let current = map
-        .current
-        .map(|(x, y)| (x, y, map.heading_deg.unwrap_or(0.0)));
+    let current = map.current.map(|(x, y)| (x, y, map.heading_deg));
     let coords = format!(
         "{:.5}, {:.5}  z{}",
         map.center_lat, map.center_lon, map.zoom
@@ -56,26 +66,43 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
             div {
                 class: "map-surface",
                 style: "position:absolute;left:0;top:0;width:100%;height:100%;",
-                onmousedown: move |event| {
-                    let point = event.data().client_coordinates();
-                    drag_last.set(Some((point.x, point.y)));
+                onmousedown: {
+                    let drag_last = Rc::clone(&drag_last);
+                    move |event| {
+                        if event.data().trigger_button() != Some(MouseButton::Primary) {
+                            return;
+                        }
+                        let point = event.data().client_coordinates();
+                        *drag_last.borrow_mut() = Some((point.x, point.y));
+                    }
                 },
                 onmousemove: {
                     let shell = shell.clone();
+                    let drag_last = Rc::clone(&drag_last);
                     move |event| {
-                        let Some((last_x, last_y)) = drag_last() else {
+                        let Some((last_x, last_y)) = *drag_last.borrow() else {
                             return;
                         };
+                        if !event.data().held_buttons().contains(MouseButton::Primary) {
+                            *drag_last.borrow_mut() = None;
+                            return;
+                        }
                         let point = event.data().client_coordinates();
-                        drag_last.set(Some((point.x, point.y)));
+                        *drag_last.borrow_mut() = Some((point.x, point.y));
                         shell.dispatch(Event::Ui(UiEvent::MapPan {
                             dx: point.x - last_x,
                             dy: point.y - last_y,
                         }));
                     }
                 },
-                onmouseup: move |_| drag_last.set(None),
-                onmouseleave: move |_| drag_last.set(None),
+                onmouseup: {
+                    let drag_last = Rc::clone(&drag_last);
+                    move |_| *drag_last.borrow_mut() = None
+                },
+                onmouseleave: {
+                    let drag_last = Rc::clone(&drag_last);
+                    move |_| *drag_last.borrow_mut() = None
+                },
                 onwheel: {
                     let shell = shell.clone();
                     move |event| {
@@ -162,10 +189,12 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                     }
 
                     if let Some((x, y, heading)) = current {
-                        g { transform: "rotate({heading} {x} {y})",
-                            polygon {
-                                points: "{x},{y - 15.0} {x - 5.0},{y - 4.0} {x + 5.0},{y - 4.0}",
-                                fill: "#38bdf8",
+                        if let Some(heading) = heading {
+                            g { transform: "rotate({heading} {x} {y})",
+                                polygon {
+                                    points: "{x},{y - 15.0} {x - 5.0},{y - 4.0} {x + 5.0},{y - 4.0}",
+                                    fill: "#38bdf8",
+                                }
                             }
                         }
                         circle {

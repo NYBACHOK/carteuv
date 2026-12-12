@@ -9,7 +9,8 @@ use std::time::Duration;
 use carteuv_core::{ScanPort, ScanResult};
 use tokio::{net::UdpSocket, task::JoinSet, time::Instant};
 
-const SCAN_TIMEOUT: Duration = Duration::from_millis(750);
+// Default MAVLink heartbeat streams are 1 Hz, so allow at least two beats.
+const SCAN_TIMEOUT: Duration = Duration::from_secs(2);
 const CANDIDATE_PORTS: &[u16] = &[
     14540, 14541, 14542, 14543, 14544, 14545, 14546, 14547, 14548, 14549, 14550, 14551, 14552,
     14553, 14554, 14555, 14556, 14557, 14558, 14559, 14560, 14565, 14570, 14580, 14590,
@@ -37,7 +38,13 @@ pub async fn scan_ports() -> ScanResult {
 }
 
 async fn scan_one(port: u16) -> Option<ScanPort> {
-    let socket = UdpSocket::bind(("0.0.0.0", port)).await.ok()?;
+    let socket = match UdpSocket::bind(("0.0.0.0", port)).await {
+        Ok(socket) => socket,
+        Err(error) => {
+            tracing::debug!(port, error = ?error, "UDP scan bind failed");
+            return None;
+        }
+    };
     let deadline = Instant::now() + SCAN_TIMEOUT;
     let mut buffer = [0_u8; 4096];
 
@@ -68,8 +75,13 @@ async fn scan_one(port: u16) -> Option<ScanPort> {
     }
 }
 
+/// Heuristic frame check used only to find candidate UDP ports.
+///
+/// This validates the magic byte, frame length and reserved system id. The
+/// resulting port is immediately handed to the real `MAVLink` connection, which
+/// performs full framing/CRC validation before any message reaches the core.
 fn mavlink_system_id(packet: &[u8]) -> Option<u8> {
-    match packet {
+    let system_id = match packet {
         [
             0xFE,
             payload_len,
@@ -78,7 +90,7 @@ fn mavlink_system_id(packet: &[u8]) -> Option<u8> {
             _component_id,
             _message_id,
             ..,
-        ] if usize::from(*payload_len) + 8 <= packet.len() => Some(*system_id),
+        ] if usize::from(*payload_len) + 8 <= packet.len() => *system_id,
         [
             0xFD,
             payload_len,
@@ -88,7 +100,9 @@ fn mavlink_system_id(packet: &[u8]) -> Option<u8> {
             system_id,
             _component_id,
             ..,
-        ] if usize::from(*payload_len) + 12 <= packet.len() => Some(*system_id),
-        _ => None,
-    }
+        ] if usize::from(*payload_len) + 12 <= packet.len() => *system_id,
+        _ => return None,
+    };
+
+    (system_id != 0).then_some(system_id)
 }

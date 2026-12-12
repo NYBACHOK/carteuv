@@ -7,7 +7,8 @@
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
-    clippy::cast_sign_loss
+    clippy::cast_sign_loss,
+    clippy::needless_update
 )]
 
 use std::time::Duration;
@@ -85,6 +86,7 @@ async fn main() -> anyhow::Result<()> {
                 vel: 500,
                 cog: (heading * 100.0) as u16,
                 satellites_visible: 17,
+                ..Default::default()
             }),
             MavMessage::GPS2_RAW(GPS2_RAW_DATA {
                 time_usec: started.elapsed().as_micros() as u64,
@@ -140,6 +142,7 @@ async fn main() -> anyhow::Result<()> {
                     &MavMessage::STATUSTEXT(STATUSTEXT_DATA {
                         severity: mavlink::dialects::ardupilotmega::MavSeverity::MAV_SEVERITY_INFO,
                         text: char_array(text),
+                        ..Default::default()
                     }),
                 )
                 .await?;
@@ -175,7 +178,12 @@ async fn main() -> anyhow::Result<()> {
 
 fn char_array<const N: usize>(text: &str) -> CharArray<N> {
     let mut bytes = [0_u8; N];
-    let bytes_to_copy = text.len().min(N);
+    let mut bytes_to_copy = text.len().min(N);
+
+    while !text.is_char_boundary(bytes_to_copy) {
+        bytes_to_copy -= 1;
+    }
+
     bytes[..bytes_to_copy].copy_from_slice(&text.as_bytes()[..bytes_to_copy]);
     CharArray::new(bytes)
 }

@@ -14,7 +14,6 @@ const TRAIL_RENDER_POINTS: usize = 3000;
 #[derive(Debug, Clone)]
 pub struct MapTileLayout {
     pub key: TileKey,
-    pub url: String,
     pub x: f64,
     pub y: f64,
 }
@@ -26,7 +25,7 @@ pub fn clamp_zoom(zoom: u8) -> u8 {
 
 #[must_use]
 pub fn world_size(zoom: u8) -> f64 {
-    TILE_SIZE * f64::from(1_u32 << zoom)
+    TILE_SIZE * f64::from(1_u32 << clamp_zoom(zoom))
 }
 
 #[must_use]
@@ -118,12 +117,7 @@ pub fn visible_tile_layouts(map: &MapModel) -> Vec<MapTileLayout> {
                 continue;
             }
 
-            layouts.push(MapTileLayout {
-                key,
-                url: key.source.tile_url(key.zoom, key.x, key.y),
-                x,
-                y,
-            });
+            layouts.push(MapTileLayout { key, x, y });
         }
     }
 
@@ -137,9 +131,10 @@ pub fn missing_tile_requests(map: &MapModel) -> Vec<TileRequest> {
 
     for layout in visible_tile_layouts(map) {
         if seen.insert(layout.key) {
+            let key = layout.key;
             requests.push(TileRequest {
-                key: layout.key,
-                url: layout.url,
+                key,
+                url: key.source.tile_url(key.zoom, key.x, key.y),
             });
         }
     }
@@ -153,30 +148,51 @@ pub fn fit_view(
     width: f64,
     height: f64,
 ) -> Option<(f64, f64, u8)> {
+    let points = points
+        .into_iter()
+        .filter(|point| point.is_valid())
+        .collect::<Vec<_>>();
+
+    if points.is_empty() {
+        return None;
+    }
+
     let mut min_lat = f64::MAX;
     let mut max_lat = f64::MIN;
     let mut min_lon = f64::MAX;
     let mut max_lon = f64::MIN;
-    let mut any = false;
 
-    for point in points {
-        if !point.is_valid() {
-            continue;
-        }
-
-        any = true;
+    for point in &points {
         min_lat = min_lat.min(point.lat);
         max_lat = max_lat.max(point.lat);
         min_lon = min_lon.min(point.lon);
         max_lon = max_lon.max(point.lon);
     }
 
-    if !any {
-        return None;
+    // A set that straddles the antimeridian has a 359° arithmetic span. Shift
+    // western longitudes by +360° so the span is the short way around.
+    let shifted = max_lon - min_lon > 180.0;
+    if shifted {
+        min_lon = f64::MAX;
+        max_lon = f64::MIN;
+
+        for point in &points {
+            let lon = if point.lon < 0.0 {
+                point.lon + 360.0
+            } else {
+                point.lon
+            };
+            min_lon = min_lon.min(lon);
+            max_lon = max_lon.max(lon);
+        }
     }
 
     let center_lat = f64::midpoint(min_lat, max_lat);
-    let center_lon = f64::midpoint(min_lon, max_lon);
+    let center_lon = if shifted {
+        (f64::midpoint(min_lon, max_lon) + 180.0).rem_euclid(360.0) - 180.0
+    } else {
+        f64::midpoint(min_lon, max_lon)
+    };
     let target_width = width.max(1.0) * 0.72;
     let target_height = height.max(1.0) * 0.72;
 
@@ -199,6 +215,7 @@ pub fn fit_view(
 pub fn build_map_view(map: &MapModel) -> MapView {
     let width = map.viewport_width.max(1.0);
     let height = map.viewport_height.max(1.0);
+    let zoom = clamp_zoom(map.zoom);
     let tiles = visible_tile_layouts(map)
         .into_iter()
         .map(|layout| MapTileView {
@@ -208,21 +225,12 @@ pub fn build_map_view(map: &MapModel) -> MapView {
             data_url: None,
         })
         .collect::<Vec<_>>();
-    let project_point = |point| {
-        project(
-            point,
-            map.center_lat,
-            map.center_lon,
-            map.zoom,
-            width,
-            height,
-        )
-    };
+    let project_point = |point| project(point, map.center_lat, map.center_lon, zoom, width, height);
 
     MapView {
         center_lat: map.center_lat,
         center_lon: map.center_lon,
-        zoom: clamp_zoom(map.zoom),
+        zoom,
         source: map.source,
         attribution: map.source.attribution(),
         follow: map.follow,
@@ -243,14 +251,15 @@ pub fn build_map_view(map: &MapModel) -> MapView {
 }
 
 fn project_trail(points: &[GeoPoint], project_point: impl Fn(GeoPoint) -> (f64, f64)) -> TrailView {
-    let step = points.len().div_ceil(TRAIL_RENDER_POINTS).max(1);
-    let mut projected = Vec::with_capacity(points.len().min(TRAIL_RENDER_POINTS) + 1);
-
-    for point in points.iter().step_by(step) {
-        if point.is_valid() {
-            projected.push(project_point(*point));
-        }
-    }
+    let before_last = TRAIL_RENDER_POINTS.saturating_sub(1).max(1);
+    let step = points.len().div_ceil(before_last).max(1);
+    let mut projected = points
+        .iter()
+        .step_by(step)
+        .filter(|point| point.is_valid())
+        .map(|point| project_point(*point))
+        .take(before_last)
+        .collect::<Vec<_>>();
 
     if let Some(last) = points.last()
         && last.is_valid()

@@ -45,10 +45,12 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
                 }
 
                 div { class: "bar-group",
-                    {view_button("INS", RightView::Inspector, bottom, false, &shell)}
-                    {view_button("MSG", RightView::Messages, bottom, false, &shell)}
-                    {view_button("PAR", RightView::Params, bottom, false, &shell)}
-                    div { class: "bar-divider" }
+                    if split {
+                        {view_button("INS", RightView::Inspector, bottom, false, &shell)}
+                        {view_button("MSG", RightView::Messages, bottom, false, &shell)}
+                        {view_button("PAR", RightView::Params, bottom, false, &shell)}
+                        div { class: "bar-divider" }
+                    }
                     button {
                         class: "bar-btn split",
                         title: "{split_title}",
@@ -234,8 +236,8 @@ fn messages_body(vm: &ViewModel) -> Element {
         if vm.statustexts.is_empty() {
             div { class: "empty", "No STATUSTEXT messages yet" }
         }
-        for (index, status) in vm.statustexts.iter().enumerate() {
-            div { class: "text-row", key: "{index}",
+        for status in vm.statustexts.iter() {
+            div { class: "text-row", key: "{status.id}",
                 span { class: "text-time", "{status.timestamp}" }
                 span { class: severity_class(&status.severity), "{status.severity}" }
                 span { "{status.text}" }

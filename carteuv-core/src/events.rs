@@ -5,8 +5,8 @@
 //! logic testable and independent from the transport.
 
 use crate::model::{
-    GpsSample, MapSource, MessageSample, ParamValue, PositionSample, RightView, ScanResult, Stats,
-    StatusText, TileData, VehicleInfo,
+    GeoPoint, GpsSample, MapSource, MessageSample, ParamValue, PositionSample, RightView,
+    ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
 };
 
 #[derive(Debug, Clone)]
@@ -22,7 +22,7 @@ pub enum Event {
     /// A decoded global position sample.
     Position(PositionSample),
     /// Home position reported by the vehicle.
-    Home(crate::model::GeoPoint),
+    Home(GeoPoint),
     /// A `MAVLink` message for the inspector.
     Message(MessageSample),
     /// A text message from the vehicle.
@@ -35,6 +35,8 @@ pub enum Event {
     Stats(Stats),
     /// One or more raster map tiles finished downloading.
     TilesLoaded(Vec<TileData>),
+    /// Tile downloads failed and may be retried on the next map change.
+    TilesFailed(Vec<TileKey>),
     /// UDP `MAVLink` autodetection finished.
     ScanFinished(ScanResult),
 }

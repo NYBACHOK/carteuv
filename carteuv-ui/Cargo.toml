@@ -1,8 +1,10 @@
 [package]
 name = "carteuv-ui"
-version = "0.1.0"
+version.workspace = true
 license.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+publish = false
 
 [features]
 default = ["native"]
@@ -14,8 +16,6 @@ carteuv-common.workspace = true
 carteuv-core.workspace = true
 dioxus.workspace = true
 dioxus-native = { workspace = true, optional = true }
-tracing.workspace = true
-tracing-subscriber.workspace = true
 
 [[bin]]
 name = "carteuv"

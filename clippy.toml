@@ -1,4 +1,5 @@
-# unwrap
+# .unwrap() is never allowed, including in tests and const contexts.
+# Use explicit error handling (or a message-bearing .expect() where a panic is
+# truly appropriate).
 allow-unwrap-in-consts = false
 allow-unwrap-in-tests = false
-allow-expect-in-tests = true

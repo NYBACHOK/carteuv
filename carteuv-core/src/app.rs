@@ -1,6 +1,6 @@
 //! Crux application implementation.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use crux_core::{Command, render::render};
 
@@ -14,13 +14,14 @@ use crate::{
         all_view_points, build_map_view, clamp_zoom, fit_view, missing_tile_requests, pan_center,
     },
     model::{
-        GeoPoint, GpsSample, GpsSource, InspectorView, LinkPhase, MapSource, MessageInfo, Model,
-        Stats, ViewModel,
+        GeoPoint, GpsSample, InspectorView, LinkPhase, MapSource, MessageInfo, Model, Stats,
+        ViewModel,
     },
 };
 
 const MAX_STATUSTEXTS: usize = 500;
 const FIRST_FIX_ZOOM: u8 = 16;
+const MAX_VIEWPORT_SIZE: f64 = 8192.0;
 
 #[derive(Debug, Default)]
 pub struct CarteuvApp;
@@ -87,14 +88,17 @@ impl crux_core::App for CarteuvApp {
 
                 UiEvent::MapZoomIn => {
                     model.map.zoom = clamp_zoom(model.map.zoom.saturating_add(1));
+                    model.map.view_adjusted_by_user = true;
                     tiles_changed = true;
                 }
                 UiEvent::MapZoomOut => {
                     model.map.zoom = clamp_zoom(model.map.zoom.saturating_sub(1));
+                    model.map.view_adjusted_by_user = true;
                     tiles_changed = true;
                 }
                 UiEvent::MapFollowToggle => {
                     model.map.follow = !model.map.follow;
+                    model.map.view_adjusted_by_user = true;
                     if model.map.follow
                         && let Some(current) = model.map.current
                     {
@@ -112,6 +116,7 @@ impl crux_core::App for CarteuvApp {
                         model.map.center_lon = lon;
                         model.map.zoom = zoom;
                         model.map.follow = false;
+                        model.map.view_adjusted_by_user = true;
                         tiles_changed = true;
                     }
                 }
@@ -126,6 +131,7 @@ impl crux_core::App for CarteuvApp {
                     model.map.center_lat = lat;
                     model.map.center_lon = lon;
                     model.map.follow = false;
+                    model.map.view_adjusted_by_user = true;
                     tiles_changed = true;
                 }
                 UiEvent::MapSourceToggle => {
@@ -140,15 +146,17 @@ impl crux_core::App for CarteuvApp {
                     tiles_changed = true;
                 }
                 UiEvent::MapResize { width, height } => {
-                    let width = width.max(200.0);
-                    let height = height.max(150.0);
+                    if width.is_finite() && height.is_finite() {
+                        let width = width.clamp(1.0, MAX_VIEWPORT_SIZE);
+                        let height = height.clamp(1.0, MAX_VIEWPORT_SIZE);
 
-                    if (model.map.viewport_width - width).abs() > 0.5
-                        || (model.map.viewport_height - height).abs() > 0.5
-                    {
-                        model.map.viewport_width = width;
-                        model.map.viewport_height = height;
-                        tiles_changed = true;
+                        if (model.map.viewport_width - width).abs() > 0.5
+                            || (model.map.viewport_height - height).abs() > 0.5
+                        {
+                            model.map.viewport_width = width;
+                            model.map.viewport_height = height;
+                            tiles_changed = true;
+                        }
                     }
                 }
                 UiEvent::ToggleVehicleTrail => {
@@ -251,7 +259,7 @@ impl crux_core::App for CarteuvApp {
             },
             Event::Gps(sample) => {
                 if gps_has_fix(&sample) {
-                    if sample.source == GpsSource::Gps1 && model.map.current.is_none() {
+                    if model.map.current.is_none() {
                         set_current(model, sample.point, None, &mut tiles_changed);
                     }
                     model.map.push_gps(sample.source, sample.point);
@@ -264,7 +272,7 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::Home(point) => {
-                if point.is_valid() && (point.lat != 0.0 || point.lon != 0.0) && point.alt != 0.0 {
+                if point.is_valid() && (point.lat != 0.0 || point.lon != 0.0) {
                     model.map.home = Some(point);
                 }
             }
@@ -280,7 +288,7 @@ impl crux_core::App for CarteuvApp {
                             system_id: sample.system_id,
                             component_id: sample.component_id,
                             count: 0,
-                            fields: sample.fields.clone(),
+                            fields: Arc::from(""),
                         });
 
                     entry.id = sample.id;
@@ -290,7 +298,9 @@ impl crux_core::App for CarteuvApp {
                     entry.count = entry.count.saturating_add(1);
                 }
             }
-            Event::StatusText(status) => {
+            Event::StatusText(mut status) => {
+                status.id = model.next_statustext_id;
+                model.next_statustext_id = model.next_statustext_id.wrapping_add(1);
                 model.statustexts.insert(0, status);
                 model.statustexts.truncate(MAX_STATUSTEXTS);
             }
@@ -310,6 +320,11 @@ impl crux_core::App for CarteuvApp {
                     model.insert_tile(tile);
                 }
             }
+            Event::TilesFailed(keys) => {
+                for key in keys {
+                    model.last_tile_request.remove(&key);
+                }
+            }
             Event::ScanFinished(result) => {
                 model.scan_results.clone_from(&result.ports);
                 let busy = matches!(
@@ -327,7 +342,7 @@ impl crux_core::App for CarteuvApp {
                         "Found MAVLink on UDP {}{}",
                         port.port,
                         port.system_id
-                            .map_or_default(|id| format!(" (system {id})"))
+                            .map_or_else(String::new, |id| format!(" (system {id})"))
                     );
                     let command: Command<Effect, Event> = Command::notify_shell(ConnectOperation {
                         url: port.url.clone(),
@@ -404,15 +419,13 @@ impl crux_core::App for CarteuvApp {
             right: model.right.clone(),
             stats: model.stats,
             scan_results: model.scan_results.clone(),
+            generation: 0,
         }
     }
 }
 
 fn scan_command() -> Command<Effect, Event> {
-    let command: Command<Effect, Event> =
-        Command::<Effect, Event>::request_from_shell(ScanPortsOperation)
-            .then_send(Event::ScanFinished)
-            .into();
+    let command: Command<Effect, Event> = Command::notify_shell(ScanPortsOperation).into();
     command
 }
 
@@ -469,7 +482,7 @@ fn set_current(
     model.map.has_position = true;
     model.map.current = Some(point);
 
-    if first_fix {
+    if first_fix && !model.map.view_adjusted_by_user {
         model.map.zoom = FIRST_FIX_ZOOM;
         model.map.center_lat = point.lat;
         model.map.center_lon = point.lon;

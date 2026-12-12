@@ -13,10 +13,8 @@ use crate::{
 
 #[component]
 pub fn Carteuv() -> Element {
-    let shell = use_hook(Shell::new);
-    provide_context(shell.clone());
-
-    let view = use_signal(|| Arc::new(shell.current_view()));
+    let shell = use_context_provider(Shell::new);
+    let view = use_signal(|| shell.current_view());
 
     use_hook(|| {
         let mut receiver = shell.subscribe();
@@ -24,8 +22,10 @@ pub fn Carteuv() -> Element {
 
         spawn(async move {
             while receiver.changed().await.is_ok() {
-                view.set(Arc::new(receiver.borrow_and_update().clone()));
+                view.set(receiver.borrow_and_update().clone());
             }
+
+            warn!("carteuv shell view channel closed; UI updates have stopped");
         });
     });
 
@@ -53,6 +53,14 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
         LinkPhase::Connected | LinkPhase::Connecting | LinkPhase::Disconnecting
     );
     let connect_label = if link_active { "Disconnect" } else { "Connect" };
+    let connect_disabled = matches!(phase, LinkPhase::Disconnecting);
+    let scan_disabled = matches!(
+        phase,
+        LinkPhase::Connected
+            | LinkPhase::Connecting
+            | LinkPhase::Disconnecting
+            | LinkPhase::Scanning
+    );
     let dot_class = format!("dot {}", phase_class(phase));
     let rate = message_rate(vm.stats);
     let bitrate = bitrate(vm.stats);
@@ -63,14 +71,18 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
         .filter(|tile| tile.data_url.is_some())
         .count();
     let tiles_total = vm.map.tiles.len();
-    let vehicle = vm.connection.vehicle.as_ref().map_or_default(|vehicle| {
-        format!(
-            "{} / {}{}",
-            vehicle.vehicle_type,
-            vehicle.autopilot,
-            if vehicle.armed { " / ARMED" } else { "" }
-        )
-    });
+    let vehicle = vm
+        .connection
+        .vehicle
+        .as_ref()
+        .map_or_else(String::new, |vehicle| {
+            format!(
+                "{} / {}{}",
+                vehicle.vehicle_type,
+                vehicle.autopilot,
+                if vehicle.armed { " / ARMED" } else { "" }
+            )
+        });
     let detail = vm.connection.detail.clone();
     let connection = vm.connection.input.clone();
     let proxy_input = vm.proxy_input.clone();
@@ -98,6 +110,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 
                 button {
                     class: if link_active { "button danger" } else { "button primary" },
+                    disabled: connect_disabled,
                     onclick: {
                         let shell = shell.clone();
                         move |_| shell.dispatch(Event::Ui(UiEvent::ConnectToggle))
@@ -107,6 +120,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 
                 button {
                     class: "button",
+                    disabled: scan_disabled,
                     title: "Scan UDP ports for a MAVLink stream and connect automatically",
                     onclick: {
                         let shell = shell.clone();
@@ -153,6 +167,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                 }
                 button {
                     class: "button compact",
+                    disabled: proxy_input.trim().is_empty(),
                     title: "Fan out every received MAVLink message to this endpoint",
                     onclick: {
                         let shell = shell.clone();
@@ -186,12 +201,6 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 #[component]
 fn LeftBar() -> Element {
     rsx! {
-        aside { class: "bar",
-            div { class: "bar-group",
-                button { class: "bar-btn active", title: "Map", "MAP" }
-            }
-            div { class: "spacer" }
-            span { class: "count", style: "font-size:8px;color:#334155;", "LEFT" }
-        }
+        aside { class: "bar" }
     }
 }

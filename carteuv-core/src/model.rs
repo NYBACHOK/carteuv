@@ -106,6 +106,7 @@ impl Stats {
 
 #[derive(Debug, Clone)]
 pub struct StatusText {
+    pub id: u64,
     pub severity: String,
     pub text: String,
     pub timestamp: String,
@@ -268,6 +269,7 @@ pub struct MapModel {
     pub show_vehicle: bool,
     pub show_gps1: bool,
     pub show_gps2: bool,
+    pub view_adjusted_by_user: bool,
     pub viewport_width: f64,
     pub viewport_height: f64,
     pub vehicle_trail: Vec<GeoPoint>,
@@ -290,6 +292,7 @@ impl Default for MapModel {
             show_vehicle: true,
             show_gps1: true,
             show_gps2: true,
+            view_adjusted_by_user: false,
             viewport_width: MAP_VIEW_WIDTH,
             viewport_height: MAP_VIEW_HEIGHT,
             vehicle_trail: Vec::new(),
@@ -330,8 +333,11 @@ fn push_trail_point(trail: &mut Vec<GeoPoint>, point: GeoPoint) {
     trail.push(point);
 
     if trail.len() > MAX_TRAIL_POINTS {
+        // Drop a chunk at once instead of moving the whole buffer for every
+        // incoming position sample.
         let overflow = trail.len() - MAX_TRAIL_POINTS;
-        trail.drain(0..overflow);
+        let to_drop = overflow.max(MAX_TRAIL_POINTS / 10).min(trail.len());
+        trail.drain(0..to_drop);
     }
 }
 
@@ -392,19 +398,18 @@ pub struct Model {
     pub right: RightPanelModel,
     pub stats: Stats,
     pub scan_results: Vec<ScanPort>,
-    pub tiles: HashMap<TileKey, Arc<str>>,
-    pub tile_order: VecDeque<TileKey>,
-    pub last_tile_request: BTreeSet<TileKey>,
+    pub next_statustext_id: u64,
+    pub(crate) tiles: HashMap<TileKey, Arc<str>>,
+    pub(crate) tile_order: VecDeque<TileKey>,
+    pub(crate) last_tile_request: BTreeSet<TileKey>,
 }
 
 impl Model {
-    pub fn insert_tile(&mut self, tile: TileData) {
-        if self.tiles.contains_key(&tile.key) {
-            return;
+    pub(crate) fn insert_tile(&mut self, tile: TileData) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.tiles.entry(tile.key) {
+            slot.insert(tile.data_url);
+            self.tile_order.push_back(tile.key);
         }
-
-        self.tiles.insert(tile.key, tile.data_url);
-        self.tile_order.push_back(tile.key);
 
         while self.tiles.len() > TILE_CACHE_CAPACITY {
             let Some(oldest) = self.tile_order.pop_front() else {
@@ -473,13 +478,14 @@ pub struct ViewModel {
     pub right: RightPanelModel,
     pub stats: Stats,
     pub scan_results: Vec<ScanPort>,
+    /// Monotonic snapshot id, assigned by the shell. Keeps `PartialEq`
+    /// reflexive while still making every published snapshot compare unequal.
+    pub generation: u64,
 }
 
 impl PartialEq for ViewModel {
-    fn eq(&self, _other: &Self) -> bool {
-        // The shell already sends a new view only after a core event. Let the UI
-        // rasterize the latest snapshot rather than diffing a large map model.
-        false
+    fn eq(&self, other: &Self) -> bool {
+        self.generation == other.generation
     }
 }
 

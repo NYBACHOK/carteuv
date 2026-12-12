@@ -51,8 +51,8 @@ body {
   font-size: 13px;
 }
 .brand-sub {
-  color: #64748b;
-  font-size: 9px;
+  color: #94a3b8;
+  font-size: 11px;
   letter-spacing: 1px;
 }
 .input {
@@ -67,13 +67,21 @@ body {
 .input:focus {
   border-color: #3b82f6;
 }
+.input:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
 .input.connection {
-  width: 250px;
+  flex: 0 1 250px;
+  min-width: 120px;
+  max-width: 250px;
   font-family: monospace;
   font-size: 11px;
 }
 .input.proxy {
-  width: 230px;
+  flex: 0 1 230px;
+  min-width: 120px;
+  max-width: 230px;
   font-family: monospace;
   font-size: 11px;
 }
@@ -106,6 +114,19 @@ body {
   border-color: #3b82f6;
   color: #ffffff;
 }
+.button.primary:hover {
+  background: #1d4ed8;
+}
+.button.active:hover {
+  background: #2563eb;
+}
+.button:disabled,
+.button:disabled:hover {
+  background: #111827;
+  border-color: #1f2937;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
 .button.danger {
   border-color: #7f1d1d;
   color: #fca5a5;
@@ -126,12 +147,13 @@ body {
   white-space: nowrap;
   max-width: 250px;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #64748b;
+  background: #94a3b8;
   flex-shrink: 0;
 }
 .dot.connected {
@@ -153,7 +175,7 @@ body {
   border: 1px solid #1f2937;
   border-radius: 999px;
   padding: 2px 4px 2px 7px;
-  font-size: 9px;
+  font-size: 10px;
   color: #94a3b8;
   white-space: nowrap;
 }
@@ -221,7 +243,7 @@ body {
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
-  color: #64748b;
+  color: #94a3b8;
   font-size: 9px;
   cursor: pointer;
   padding: 0;
@@ -234,6 +256,9 @@ body {
   background: #1e293b;
   border-color: #334155;
   color: #93c5fd;
+}
+.bar-btn.active:hover {
+  background: #243244;
 }
 .bar-btn.split {
   color: #94a3b8;
@@ -319,7 +344,7 @@ body {
   position: absolute;
   left: 10px;
   top: 10px;
-  font-size: 9px;
+  font-size: 10px;
   color: #94a3b8;
   background: #0b1220aa;
   padding: 3px 8px;
@@ -344,15 +369,13 @@ body {
   margin-bottom: 4px;
 }
 .map-empty-text {
-  color: #64748b;
-  font-size: 10px;
+  color: #94a3b8;
+  font-size: 11px;
 }
 .right-panel {
-  width: 470px;
-  min-width: 260px;
+  flex: 0 0 470px;
   display: flex;
   background: #0b0e14;
-  flex-shrink: 0;
 }
 .right-content {
   flex: 1;
@@ -433,8 +456,8 @@ body {
   overflow: hidden;
 }
 .msg-meta {
-  color: #64748b;
-  font-size: 9px;
+  color: #94a3b8;
+  font-size: 10px;
   white-space: nowrap;
 }
 .detail-title {
@@ -444,8 +467,8 @@ body {
   margin-bottom: 6px;
 }
 .detail-meta {
-  color: #64748b;
-  font-size: 9px;
+  color: #94a3b8;
+  font-size: 10px;
   margin-bottom: 8px;
 }
 pre.fields {
@@ -453,7 +476,7 @@ pre.fields {
   white-space: pre-wrap;
   word-break: break-word;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: 10px;
   font-family: monospace;
 }
 .list-row {
@@ -465,7 +488,7 @@ pre.fields {
   gap: 8px;
 }
 .list-row .muted {
-  color: #64748b;
+  color: #94a3b8;
 }
 .list-row .value {
   color: #e2e8f0;
@@ -479,8 +502,8 @@ pre.fields {
   gap: 8px;
 }
 .text-time {
-  color: #64748b;
-  font-size: 9px;
+  color: #94a3b8;
+  font-size: 10px;
   white-space: nowrap;
 }
 .sev-ERROR,
@@ -497,15 +520,15 @@ pre.fields {
   color: #93c5fd;
 }
 .sev-DEBUG {
-  color: #64748b;
+  color: #94a3b8;
 }
 .empty {
   padding: 16px;
-  color: #64748b;
+  color: #94a3b8;
   font-size: 10px;
   text-align: center;
 }
 .count {
-  color: #64748b;
-  font-size: 9px;
+  color: #94a3b8;
+  font-size: 10px;
 }

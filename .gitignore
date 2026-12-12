@@ -1,7 +1,9 @@
 target/
 .DS_Store
-.bin
-.build
-build
+/.bin/
+/.build/
+/build/
 .idea
 .env
+.env.*
+!.env.example
