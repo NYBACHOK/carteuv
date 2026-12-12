@@ -25,7 +25,7 @@ carteuv-common-shell = { workspace = true, default-features = false }
 carteuv-core.workspace = true
 carteuv-ui-common.workspace = true
 carteuv-ui-icons.workspace = true
-carteuv-ui-map.workspace = true
+carteuv-ui-map = { workspace = true, default-features = false }
 carteuv-ui-panels.workspace = true
 carteuv-ui-video.workspace = true
 dioxus.workspace = true

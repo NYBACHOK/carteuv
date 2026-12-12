@@ -1,5 +1,8 @@
 use std::{cell::RefCell, fmt::Write as _, rc::Rc, sync::Arc};
 
+#[cfg(all(feature = "native", feature = "webview"))]
+compile_error!("enable only one of `carteuv-ui-map/native` or `carteuv-ui-map/webview`");
+
 mod viewport;
 
 use carteuv_common_shell::Shell;

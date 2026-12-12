@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [features]
-default = []
+default = ["native"]
 native = ["dep:dioxus-native"]
 webview = ["dioxus/desktop"]
 

@@ -152,8 +152,8 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
 - Tiles are downloaded in `carteuv-common-tiles`, not by the renderer. They are
   converted to data URLs and sent to the core as `TileData`.
 - The persistent cache uses sled. Keys are:
-  `tile/{osm|sat}/{zoom:02}/{x:07}/{y:07}`.
-  This allows prefix scans such as `tile/osm/16/` for a source/zoom zone.
+  `tile/{osm|sat}/{zoom:03}/{x:010}/{y:010}`.
+  This allows prefix scans such as `tile/osm/016/` for a source/zoom zone.
 - Cache location: `dirs::cache_dir()/carteuv/tiles` (Linux:
   `~/.cache/carteuv/tiles`). Override with `CARTEUV_TILE_CACHE`.
 - The cache stores raw image bytes; MIME is detected from magic bytes. It is

@@ -1,8 +1,8 @@
 //! Persistent sled cache for raster map tiles.
 //!
-//! Cache keys are `tile/{source}/{zoom:02}/{x:07}/{y:07}`. Because sled keeps
+//! Cache keys are `tile/{source}/{zoom:03}/{x:010}/{y:010}`. Because sled keeps
 //! keys ordered, a source/zoom zone can be scanned later with a prefix such as
-//! `tile/osm/16/` without adding a database schema.
+//! `tile/osm/016/` without adding a database schema.
 
 use std::path::PathBuf;
 
@@ -69,9 +69,8 @@ impl TileStore {
             }
         }
 
-        if let Err(error) = self.db.flush() {
-            tracing::debug!(error = ?error, "tile cache flush failed");
-        }
+        // Durability is not required for a disposable cache; sled flushes the
+        // log in the background.
     }
 }
 
@@ -89,5 +88,5 @@ fn cache_key(key: TileKey) -> Vec<u8> {
         MapSource::Satellite => "sat",
     };
 
-    format!("tile/{source}/{:02}/{:07}/{:07}", key.zoom, key.x, key.y).into_bytes()
+    format!("tile/{source}/{:03}/{:010}/{:010}", key.zoom, key.x, key.y).into_bytes()
 }

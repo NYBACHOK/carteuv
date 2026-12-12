@@ -1,7 +1,7 @@
 //! `MAVLink` transport, decoding and mission/parameter helpers.
 
 mod link;
-pub mod messages;
+mod messages;
 pub mod mission;
 pub mod params;
 mod text;
