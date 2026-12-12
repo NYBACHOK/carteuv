@@ -5,6 +5,7 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
+description = "MAVLink ground control station with map, inspector, parameters and GStreamer video"
 
 [features]
 default = ["native"]
@@ -20,6 +21,76 @@ dioxus-native = { workspace = true, optional = true }
 [[bin]]
 name = "carteuv"
 path = "src/main.rs"
+
+[package.metadata.packager]
+product-name = "CarteUV"
+version = "0.1.0"
+identifier = "dev.carteuv.carteuv"
+description = "MAVLink ground control station"
+long-description = "CarteUV is a small MAVLink ground control station with an OpenStreetMap/satellite map, vehicle and GPS trails, mission display, MAVLink inspector, parameters, battery status and GStreamer video panels."
+authors = ["CarteUV"]
+publisher = "CarteUV"
+category = "Utility"
+out-dir = "../dist"
+binaries-dir = "../target/release"
+icons = [
+    "assets/icons/32x32.png",
+    "assets/icons/128x128.png",
+    "assets/icons/icon.ico",
+    "assets/icons/icon.icns",
+]
+
+[[package.metadata.packager.binaries]]
+path = "carteuv"
+main = true
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+
+[package.metadata.deb]
+name = "carteuv"
+maintainer = "CarteUV <carteuv@local>"
+copyright = "2026, CarteUV"
+extended-description = "A small MAVLink ground control station with a map, vehicle and GPS trails, mission display, MAVLink inspector, parameters, battery status and GStreamer video panels."
+depends = "$auto, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav, libvulkan1, libegl1, libgl1"
+section = "science"
+priority = "optional"
+assets = [
+    ["target/release/carteuv", "usr/bin/", "755"],
+    ["assets/carteuv.desktop", "usr/share/applications/", "644"],
+    ["assets/icons/16x16.png", "usr/share/icons/hicolor/16x16/apps/carteuv.png", "644"],
+    ["assets/icons/32x32.png", "usr/share/icons/hicolor/32x32/apps/carteuv.png", "644"],
+    ["assets/icons/48x48.png", "usr/share/icons/hicolor/48x48/apps/carteuv.png", "644"],
+    ["assets/icons/64x64.png", "usr/share/icons/hicolor/64x64/apps/carteuv.png", "644"],
+    ["assets/icons/128x128.png", "usr/share/icons/hicolor/128x128/apps/carteuv.png", "644"],
+    ["assets/icons/256x256.png", "usr/share/icons/hicolor/256x256/apps/carteuv.png", "644"],
+    ["../README.md", "usr/share/doc/carteuv/README.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "carteuv"
+summary = "MAVLink ground control station"
+license = "MIT"
+vendor = "CarteUV"
+auto-req = "builtin"
+assets = [
+    { source = "target/release/carteuv", dest = "/usr/bin/carteuv", mode = "755" },
+    { source = "carteuv-ui/assets/carteuv.desktop", dest = "/usr/share/applications/carteuv.desktop", mode = "644" },
+    { source = "carteuv-ui/assets/icons/16x16.png", dest = "/usr/share/icons/hicolor/16x16/apps/carteuv.png", mode = "644" },
+    { source = "carteuv-ui/assets/icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/carteuv.png", mode = "644" },
+    { source = "carteuv-ui/assets/icons/48x48.png", dest = "/usr/share/icons/hicolor/48x48/apps/carteuv.png", mode = "644" },
+    { source = "carteuv-ui/assets/icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/carteuv.png", mode = "644" },
+    { source = "carteuv-ui/assets/icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/carteuv.png", mode = "644" },
+    { source = "carteuv-ui/assets/icons/256x256.png", dest = "/usr/share/icons/hicolor/256x256/apps/carteuv.png", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/carteuv/README.md", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+gstreamer1 = "*"
+"gstreamer1-plugins-base" = "*"
+"gstreamer1-plugins-good" = "*"
+"gstreamer1-plugin-libav" = "*"
+vulkan-loader = "*"
 
 [lints]
 workspace = true

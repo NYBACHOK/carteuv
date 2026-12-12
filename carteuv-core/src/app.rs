@@ -15,7 +15,7 @@ use crate::{
     },
     model::{
         GeoPoint, GpsSample, InspectorView, LinkPhase, MapSource, MessageInfo, Model, Stats,
-        ViewModel, flight_modes_for,
+        VideoChannel, VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
     },
 };
 
@@ -273,6 +273,16 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::RightToggleSplit => {
                     model.right.split = !model.right.split;
                 }
+
+                UiEvent::VideoSelectTop(channel) => {
+                    model.video_panel.top = channel;
+                }
+                UiEvent::VideoSelectBottom(channel) => {
+                    model.video_panel.bottom = channel;
+                }
+                UiEvent::VideoToggleSplit => {
+                    model.video_panel.split = !model.video_panel.split;
+                }
             },
             Event::Link(link) => match link {
                 LinkEvent::Connecting { url } => {
@@ -395,6 +405,14 @@ impl crux_core::App for CarteuvApp {
             Event::MissionCleared => {
                 model.map.mission.clear();
             }
+            Event::VideoFrame(frame) => {
+                let index = frame.channel.index();
+                model.video.errors[index] = None;
+                model.video.frames[index] = Some(frame);
+            }
+            Event::VideoError { channel, error } => {
+                model.video.errors[channel.index()] = Some(error);
+            }
             Event::Heartbeat(info) => {
                 let target_changed = model.connection.system_id != Some(info.system_id)
                     || model.connection.component_id != Some(info.component_id);
@@ -515,6 +533,11 @@ impl crux_core::App for CarteuvApp {
             },
             statustexts: model.statustexts.clone(),
             batteries: model.batteries.values().cloned().collect(),
+            video: VideoPanelView {
+                split: model.video_panel.split,
+                top: video_pane_view(model, model.video_panel.top),
+                bottom: video_pane_view(model, model.video_panel.bottom),
+            },
             param_groups: Arc::clone(&model.param_groups),
             param_count: model.param_count,
             param_filter: model.param_filter.clone(),
@@ -523,6 +546,19 @@ impl crux_core::App for CarteuvApp {
             scan_results: model.scan_results.clone(),
             generation: 0,
         }
+    }
+}
+
+fn video_pane_view(model: &Model, channel: VideoChannel) -> VideoPaneView {
+    let index = channel.index();
+    let frame = model.video.frames[index].as_ref();
+
+    VideoPaneView {
+        channel,
+        frame: frame.map(|frame| Arc::clone(&frame.data_url)),
+        width: frame.map(|frame| frame.width),
+        height: frame.map(|frame| frame.height),
+        error: model.video.errors[index].clone(),
     }
 }
 

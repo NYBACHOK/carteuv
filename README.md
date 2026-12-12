@@ -17,6 +17,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - Esri World Imagery satellite tiles
 - Vehicle trail from `GLOBAL_POSITION_INT`, plus separate GPS1 (`GPS_RAW_INT`) and GPS2 (`GPS2_RAW`) trails.
 - Mission display: mission items are fetched with `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT` and drawn as numbered waypoints with an optional line between them.
+- GStreamer video panel on the left, with two independently split/selectable feeds. Each feed accepts an RTSP stream or a UDP/RTP stream carrying H.264 or H.265.
 - Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch. Waypoints and the mission path can be hidden independently, as can each trail.
 - QGC-style MAVLink inspector:
   - every received message type, count, ID and latest fields;
@@ -68,6 +69,51 @@ CARTEUV_CONNECTION=udpin:0.0.0.0:14600 cargo run
 
 `CARTEUV_NO_AUTOSCAN=1` skips startup scanning while keeping the default connection input.
 
+### Video
+
+The left video panel is driven by GStreamer. Configure up to two feeds with
+environment variables:
+
+```bash
+# RTSP, H.264/H.265 auto-detected by decodebin:
+CARTEUV_VIDEO_URL='rtsp://user:password@camera.example/stream' cargo run
+
+# UDP/RTP carrying H.264 (default codec):
+CARTEUV_VIDEO_URL='udp://0.0.0.0:5600' cargo run
+
+# UDP/RTP carrying H.265 on the second feed:
+CARTEUV_VIDEO_URL_2='udp://0.0.0.0:5601' \
+CARTEUV_VIDEO_CODEC_2=h265 \
+cargo run
+```
+
+`CARTEUV_VIDEO_CODEC` / `CARTEUV_VIDEO_CODEC_2` accept `h264` (default) or
+`h265`. Leave a URL unset to show “No GStreamer source configured” in that
+pane. The GStreamer runtime must provide `rtspsrc`, `rtp*pay/depay`,
+`decodebin`, `videoconvert`, `videoscale`, `videorate` and `jpegenc`, plus an
+H.264/H.265 decoder (usually `gstreamer1.0-libav` on Linux or the GStreamer
+runtime from gstreamer.freedesktop.org on Windows/macOS).
+
+Video is decoded and re-encoded to a small JPEG feed for the Dioxus UI. This
+keeps the renderer-independent image path but adds a small amount of CPU and
+latency; it is not intended as a low-latency FPV pipeline.
+
+### Packaging
+
+Linux `.deb` and `.rpm` packages can be built locally with:
+
+```bash
+cargo install cargo-deb cargo-generate-rpm --locked
+./scripts/package-linux.sh
+```
+
+The packages are written to `target/debian/` and `target/generate-rpm/`.
+macOS `.dmg` and Windows NSIS installers use `cargo-packager` (configured in
+`carteuv-ui/Cargo.toml`); `.github/workflows/package.yml` builds all platforms
+when a `v*` tag is pushed or the workflow is started manually. Packaged
+Windows/macOS builds still require a GStreamer runtime to be installed;
+GStreamer is not bundled into the installers.
+
 ### Webview variant
 
 The UI is renderer-agnostic. To build the desktop webview variant instead of Dioxus Native:
@@ -98,6 +144,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
 - The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Sled is an older beta storage engine, which is acceptable here because the cache can be discarded and rebuilt at any time.
 - Mission editing/upload, command execution, joystick control and log recording are intentionally out of scope for this step. Missions are downloaded and displayed read-only.
+- Video display is read-only. There is no recording, codec selection UI, or bundled GStreamer runtime; feeds are configured through environment variables.
 
 ## License
 

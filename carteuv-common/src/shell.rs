@@ -19,7 +19,7 @@ use tokio::{
     },
 };
 
-use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient};
+use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient, video::VideoClient};
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 
@@ -55,7 +55,8 @@ impl Shell {
             events: event_tx.clone(),
             handle: handle.clone(),
             link: LinkManager::new(event_tx.clone(), handle.clone()),
-            tiles: TileClient::new(event_tx.clone(), handle),
+            tiles: TileClient::new(event_tx.clone(), handle.clone()),
+            _video: Arc::new(VideoClient::start(&event_tx, &handle)),
         };
 
         runner.publish();
@@ -138,6 +139,7 @@ struct EffectRunner {
     handle: Handle,
     link: LinkManager,
     tiles: TileClient,
+    _video: Arc<VideoClient>,
 }
 
 impl EffectRunner {

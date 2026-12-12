@@ -792,6 +792,8 @@ pub struct Model {
     pub inspector: InspectorModel,
     pub statustexts: Vec<StatusText>,
     pub batteries: BTreeMap<u8, BatteryInfo>,
+    pub video: VideoModel,
+    pub video_panel: VideoPanelModel,
     pub params: BTreeMap<String, ParamValue>,
     pub param_groups: Arc<Vec<ParamGroupView>>,
     pub param_count: usize,
@@ -881,6 +883,102 @@ pub struct MissionItemView {
     pub y: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VideoChannel {
+    #[default]
+    One,
+    Two,
+}
+
+impl VideoChannel {
+    #[must_use]
+    pub fn index(self) -> usize {
+        match self {
+            Self::One => 0,
+            Self::Two => 1,
+        }
+    }
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::One => "CAM1",
+            Self::Two => "CAM2",
+        }
+    }
+
+    #[must_use]
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::One => "C1",
+            Self::Two => "C2",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VideoModel {
+    pub frames: [Option<VideoFrame>; 2],
+    pub errors: [Option<String>; 2],
+}
+
+#[derive(Debug, Clone)]
+pub struct VideoFrame {
+    pub channel: VideoChannel,
+    pub data_url: Arc<str>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct VideoPanelModel {
+    pub split: bool,
+    pub top: VideoChannel,
+    pub bottom: VideoChannel,
+}
+
+impl Default for VideoPanelModel {
+    fn default() -> Self {
+        Self {
+            split: false,
+            top: VideoChannel::One,
+            bottom: VideoChannel::Two,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VideoPaneView {
+    pub channel: VideoChannel,
+    pub frame: Option<Arc<str>>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct VideoPanelView {
+    pub split: bool,
+    pub top: VideoPaneView,
+    pub bottom: VideoPaneView,
+}
+
+impl Default for VideoPanelView {
+    fn default() -> Self {
+        Self {
+            split: false,
+            top: VideoPaneView {
+                channel: VideoChannel::One,
+                ..VideoPaneView::default()
+            },
+            bottom: VideoPaneView {
+                channel: VideoChannel::Two,
+                ..VideoPaneView::default()
+            },
+        }
+    }
+}
+
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct MapView {
@@ -925,6 +1023,7 @@ pub struct ViewModel {
     pub inspector: InspectorView,
     pub statustexts: Vec<StatusText>,
     pub batteries: Vec<BatteryInfo>,
+    pub video: VideoPanelView,
     pub param_groups: Arc<Vec<ParamGroupView>>,
     pub param_count: usize,
     pub param_filter: String,

@@ -59,10 +59,14 @@ feature.
 | `carteuv-common/src/params.rs` | parameter decoding, grouping and PARAM_REQUEST_LIST construction |
 | `carteuv-common/src/scan.rs` | UDP MAVLink port autodetection |
 | `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
+| `carteuv-common/src/video.rs` | GStreamer RTSP/UDP H.264/H.265 video feeds |
 | `carteuv-common/examples/sim.rs` | local MAVLink simulator |
 | `carteuv-ui/assets/style.css` | application stylesheet (`include_str!` from `style.rs`) |
 | `carteuv-ui/assets/icon.svg` | brand icon, also mirrored by the generated native window icon |
 | `carteuv-ui/src/viewport.rs` | native window-size hook and `MapResize` reporting |
+| `carteuv-ui/src/video_panel.rs` | left video panel, split/one panes and feed selection |
+| `scripts/package-linux.sh` | local `.deb` / `.rpm` packaging |
+| `carteuv-ui/Cargo.toml` | cargo-packager metadata for macOS DMG and Windows NSIS |
 
 ## Build and verify
 
@@ -131,7 +135,7 @@ it with `--no-default-features --features webview`. Keep renderer-specific code
 behind `#[cfg]` and keep `carteuv-ui/src/viewport.rs` as the only window-size
 abstraction.
 
-The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
+The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
 
 ### Map and tiles
 
@@ -180,6 +184,12 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
   `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT`, kept sorted by sequence and
   drawn as numbered waypoints plus a separate line layer. Mission editing is
   not supported.
+- Video feeds are configured with `CARTEUV_VIDEO_URL` / `CARTEUV_VIDEO_URL_2`
+  (`rtsp://` or `udp://host:port`) and `CARTEUV_VIDEO_CODEC[_2]` (`h264` or
+  `h265`). The shell decodes with GStreamer, re-encodes frames as JPEG data URLs
+  and sends `VideoFrame` events; the core stores one frame per channel and the
+  left panel renders it. There is no audio path and no bundled GStreamer
+  runtime.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

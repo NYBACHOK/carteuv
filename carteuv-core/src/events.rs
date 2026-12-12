@@ -7,6 +7,7 @@
 use crate::model::{
     BatteryInfo, GeoPoint, GpsSample, MapSource, MessageSample, MissionItem, ParamValue,
     PositionSample, RightView, ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
+    VideoChannel, VideoFrame,
 };
 
 #[derive(Debug, Clone)]
@@ -33,6 +34,13 @@ pub enum Event {
     MissionItem(MissionItem),
     /// The mission download restarted; discard any previously shown items.
     MissionCleared,
+    /// One decoded video frame from a `GStreamer` feed.
+    VideoFrame(VideoFrame),
+    /// A `GStreamer` feed failed or is unavailable.
+    VideoError {
+        channel: VideoChannel,
+        error: String,
+    },
     /// Vehicle heartbeat information.
     Heartbeat(VehicleInfo),
     /// Latest state for one battery, or `None` when the battery is missing.
@@ -105,4 +113,8 @@ pub enum UiEvent {
     RightSelectTop(RightView),
     RightSelectBottom(RightView),
     RightToggleSplit,
+
+    VideoSelectTop(VideoChannel),
+    VideoSelectBottom(VideoChannel),
+    VideoToggleSplit,
 }

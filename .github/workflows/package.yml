@@ -1,0 +1,96 @@
+name: Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux deb + rpm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libvulkan-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libegl1-mesa-dev \
+            libgl1-mesa-dev \
+            libssl-dev \
+            pkg-config
+      - name: Install packaging tools
+        run: cargo install cargo-deb cargo-generate-rpm --locked
+      - name: Build release binary
+        run: cargo build --release -p carteuv-ui --bin carteuv
+      - name: Build Debian package
+        run: cargo deb -p carteuv-ui --no-build
+      - name: Build RPM package
+        run: cargo generate-rpm -p carteuv-ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carteuv-linux
+          path: |
+            target/debian/*.deb
+            target/generate-rpm/*.rpm
+
+  macos:
+    name: macOS dmg
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GStreamer
+        run: |
+          brew install gstreamer gst-plugins-base gst-plugins-good
+          {
+            echo "PKG_CONFIG_PATH=$(brew --prefix gstreamer)/lib/pkgconfig:$(brew --prefix gst-plugins-base)/lib/pkgconfig:$(brew --prefix gst-plugins-good)/lib/pkgconfig"
+          } >> "$GITHUB_ENV"
+      - name: Install packager
+        run: cargo install cargo-packager --locked
+      - name: Build release binary
+        run: cargo build --release -p carteuv-ui --bin carteuv
+      - name: Build DMG
+        run: cargo packager --manifest-path carteuv-ui/Cargo.toml --release -f dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carteuv-macos
+          path: dist/*.dmg
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GStreamer and NSIS
+        shell: pwsh
+        run: |
+          choco install gstreamer gstreamer-devel pkgconfiglite nsis -y --no-progress
+          "PKG_CONFIG_PATH=$env:GSTREAMER_1_0_ROOT_MSVC_X86_64\lib\pkgconfig" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "$env:GSTREAMER_1_0_ROOT_MSVC_X86_64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Install packager
+        run: cargo install cargo-packager --locked
+      - name: Build release binary
+        run: cargo build --release -p carteuv-ui --bin carteuv
+      - name: Build NSIS installer
+        run: cargo packager --manifest-path carteuv-ui/Cargo.toml --release -f nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carteuv-windows
+          path: dist/*.exe

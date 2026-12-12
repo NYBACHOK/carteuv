@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CarteUV
+GenericName=MAVLink Ground Control Station
+Comment=MAVLink ground control station with map, telemetry, parameters and video
+Exec=carteuv
+Icon=carteuv
+Terminal=false
+Categories=Science;Utility;
+Keywords=MAVLink;UAV;GCS;ArduPilot;PX4;
+StartupNotify=true

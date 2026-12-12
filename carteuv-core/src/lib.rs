@@ -18,6 +18,7 @@ pub use model::{
     InspectorView, LinkPhase, MAP_VIEW_HEIGHT, MAP_VIEW_WIDTH, MapModel, MapSource, MapTileView,
     MapView, MessageField, MessageInfo, MessageSample, MissionItem, MissionItemView, Model,
     ParamValue, PositionSample, RightPanelModel, RightView, ScanPort, ScanResult, Stats,
-    StatusText, TILE_SIZE, TileData, TileKey, TileRequest, TrailView, VehicleInfo, ViewModel,
+    StatusText, TILE_SIZE, TileData, TileKey, TileRequest, TrailView, VehicleInfo, VideoChannel,
+    VideoFrame, VideoModel, VideoPaneView, VideoPanelModel, VideoPanelView, ViewModel,
     flight_mode_label, flight_modes_for,
 };

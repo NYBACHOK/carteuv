@@ -9,6 +9,7 @@ use crate::{
     panels::RightPanel,
     style::APP_CSS,
     util::{bitrate, message_rate, phase_class},
+    video_panel::VideoPanel,
 };
 
 const APP_ICON: &str = include_str!("../assets/icon.svg");
@@ -39,6 +40,7 @@ pub fn Carteuv() -> Element {
             TopBar { vm: vm.clone() }
             div { class: "workspace",
                 LeftBar {}
+                VideoPanel { vm: vm.clone() }
                 MapPanel { vm: vm.clone() }
                 RightPanel { vm }
             }
