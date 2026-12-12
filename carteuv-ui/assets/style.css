@@ -341,9 +341,26 @@ body {
   border: 1px solid transparent;
   background: transparent;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: 8px;
   cursor: pointer;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1;
+}
+.bar-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.bar-icon svg,
+.channel-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .bar-btn:hover {
   background: #111827;
@@ -552,6 +569,15 @@ body {
   color: #94a3b8;
   font-size: 9px;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.channel-icon {
+  width: 10px;
+  height: 10px;
+  display: block;
+  flex-shrink: 0;
 }
 .channel-btn.active {
   border-color: #334155;

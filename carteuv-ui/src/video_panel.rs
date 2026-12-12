@@ -4,6 +4,8 @@ use carteuv_common::Shell;
 use carteuv_core::{Event, UiEvent, VideoChannel, VideoPaneView, ViewModel};
 use dioxus::prelude::*;
 
+use crate::icons;
+
 #[component]
 pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
@@ -185,6 +187,7 @@ fn channel_button(editing: VideoChannel, channel: VideoChannel, shell: &Shell) -
             onclick: move |_| {
                 shell.dispatch(Event::Ui(UiEvent::VideoSelectChannel(channel)));
             },
+            span { class: "channel-icon", dangerous_inner_html: icons::CAMERA }
             "{channel.short_label()}"
         }
     }

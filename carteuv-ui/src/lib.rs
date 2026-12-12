@@ -5,6 +5,7 @@
 //! desktop webview renderer without touching the components.
 
 mod app;
+mod icons;
 mod map;
 mod panels;
 mod style;

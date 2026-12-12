@@ -5,6 +5,7 @@ use carteuv_core::{Event, LinkPhase, MainPane, UiEvent, ViewModel, flight_modes_
 use dioxus::prelude::*;
 
 use crate::{
+    icons,
     map::MapPanel,
     panels::RightPanel,
     style::APP_CSS,
@@ -310,22 +311,24 @@ fn LeftBar(vm: Arc<ViewModel>) -> Element {
         aside { class: "bar left",
             div { class: "bar-group",
                 button {
-                    class: if video_active { "bar-btn active" } else { "bar-btn" },
-                    title: "Tap to open, split or close the video view",
-                    onclick: {
-                        let shell = shell.clone();
-                        move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Video)))
-                    },
-                    "VID"
-                }
-                button {
                     class: if map_active { "bar-btn active" } else { "bar-btn" },
                     title: "Tap to open, split or close the map view",
                     onclick: {
                         let shell = shell.clone();
                         move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Map)))
                     },
-                    "MAP"
+                    span { class: "bar-icon", dangerous_inner_html: icons::MAP }
+                    span { "MAP" }
+                }
+                button {
+                    class: if video_active { "bar-btn active" } else { "bar-btn" },
+                    title: "Tap to open, split or close the video view",
+                    onclick: {
+                        let shell = shell.clone();
+                        move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Video)))
+                    },
+                    span { class: "bar-icon", dangerous_inner_html: icons::VIDEO }
+                    span { "VID" }
                 }
             }
         }

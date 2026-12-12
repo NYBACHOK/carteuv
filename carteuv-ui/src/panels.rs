@@ -4,6 +4,7 @@ use carteuv_common::Shell;
 use carteuv_core::{Event, LinkPhase, RightView, UiEvent, ViewModel};
 use dioxus::prelude::*;
 
+use crate::icons;
 use crate::util::{format_value, severity_class};
 
 #[component]
@@ -89,13 +90,20 @@ fn view_button(
     } else {
         format!("Bottom pane: {}", view.label())
     };
+    let icon = match view {
+        RightView::Inspector => icons::INSPECTOR,
+        RightView::Messages => icons::MESSAGES,
+        RightView::Params => icons::PARAMS,
+        RightView::Closed => "",
+    };
 
     rsx! {
         button {
             class: if active { "bar-btn active" } else { "bar-btn" },
             title: "{title}",
             onclick: move |_| shell.dispatch(Event::Ui(event.clone())),
-            "{label}"
+            span { class: "bar-icon", dangerous_inner_html: icon }
+            span { "{label}" }
         }
     }
 }
