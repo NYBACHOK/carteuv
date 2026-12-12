@@ -175,6 +175,7 @@ impl EffectRunner {
         let _ = self.views.send(Arc::new(view));
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle_effects(&self, effects: Vec<carteuv_core::Effect>) {
         use carteuv_core::Effect;
 
@@ -232,10 +233,20 @@ impl EffectRunner {
                     let source = request.operation.source;
 
                     if let Some(history) = &self.history {
-                        let entries = history.record(channel, &source.url);
-                        let _ = self
-                            .events
-                            .try_send(Event::VideoHistory { channel, entries });
+                        let history = Arc::clone(history);
+                        let events = self.events.clone();
+                        let url = source.url.clone();
+                        self.handle.spawn_blocking(move || {
+                            let entries = history.record(channel, &url);
+                            if let Err(error) =
+                                events.try_send(Event::VideoHistory { channel, entries })
+                            {
+                                tracing::debug!(
+                                    error = ?error,
+                                    "failed to deliver video history to shell"
+                                );
+                            }
+                        });
                     }
 
                     #[cfg(feature = "video")]

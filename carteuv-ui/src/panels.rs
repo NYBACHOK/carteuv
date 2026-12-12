@@ -42,6 +42,7 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
                 }
 
                 div { class: "bar-group",
+                    div { class: "bar-divider" }
                     {view_button(
                         "INS",
                         RightView::Inspector,

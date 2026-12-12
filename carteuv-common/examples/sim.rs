@@ -120,6 +120,10 @@ async fn main() -> anyhow::Result<()> {
 
     loop {
         interval.tick().await;
+
+        if let Ok(mut streams) = video_streams.lock() {
+            streams.reap();
+        }
         let elapsed = started.elapsed().as_secs_f64();
         let angle = elapsed * 0.12;
         let radius = 0.000_45;
@@ -311,15 +315,32 @@ async fn send_sim_message(connection: &Arc<AsyncConnection<MavMessage>>, message
     }
 }
 
-struct VideoStreams(Vec<Child>);
+struct VideoStreams(Vec<(u16, &'static str, Child)>);
 
 impl VideoStreams {
     fn stop(&mut self) {
-        for child in &mut self.0 {
+        for (_, _, child) in &mut self.0 {
             let _ = child.kill();
             let _ = child.wait();
         }
         self.0.clear();
+    }
+
+    fn reap(&mut self) {
+        self.0
+            .retain_mut(|(port, codec, child)| match child.try_wait() {
+                Ok(Some(status)) => {
+                    println!("video test stream {codec} on port {port} exited ({status})");
+                    false
+                }
+                Ok(None) => true,
+                Err(error) => {
+                    println!(
+                        "video test stream {codec} on port {port} could not be polled ({error})"
+                    );
+                    false
+                }
+            });
     }
 }
 
@@ -350,8 +371,9 @@ fn spawn_video_shutdown(streams: Arc<std::sync::Mutex<VideoStreams>>) {
             let _ = tokio::signal::ctrl_c().await;
         }
 
-        if let Ok(mut streams) = streams.lock() {
-            streams.stop();
+        match streams.lock() {
+            Ok(mut streams) => streams.stop(),
+            Err(poisoned) => poisoned.into_inner().stop(),
         }
         std::process::exit(0);
     });
@@ -368,18 +390,20 @@ fn spawn_video_streams() -> VideoStreams {
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(5600);
+
+    if base_port > 65534 {
+        println!("CARTEUV_SIM_VIDEO_PORT must leave room for two ports (maximum 65534)");
+        return VideoStreams(Vec::new());
+    }
+
     let streams = [
-        (base_port, "ball", "x264enc", "rtph264pay"),
-        (
-            base_port.saturating_add(1),
-            "smpte",
-            "x265enc",
-            "rtph265pay",
-        ),
+        (base_port, "H264", "ball", "x264enc", "rtph264pay"),
+        (base_port + 1, "H265", "smpte", "x265enc", "rtph265pay"),
     ];
     let mut children = Vec::new();
+    let mut started = Vec::new();
 
-    for (port, pattern, encoder, payloader) in streams {
+    for (port, codec, pattern, encoder, payloader) in streams {
         let port_arg = format!("port={port}");
         let result = Command::new("gst-launch-1.0")
             .args([
@@ -404,26 +428,25 @@ fn spawn_video_streams() -> VideoStreams {
                 &port_arg,
             ])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn();
 
         match result {
-            Ok(child) => children.push(child),
+            Ok(child) => {
+                children.push((port, codec, child));
+                started.push((port, codec));
+            }
             Err(error) => {
                 println!(
-                    "video test stream on port {port} unavailable ({error}); \
+                    "video test stream {codec} on port {port} unavailable ({error}); \
                      install GStreamer and its good/libav plugins"
                 );
             }
         }
     }
 
-    if !children.is_empty() {
-        println!(
-            "simulating video: udp://127.0.0.1:{base_port} (H264), \
-             udp://127.0.0.1:{} (H265)",
-            base_port.saturating_add(1)
-        );
+    for (port, codec) in started {
+        println!("simulating video: udp://127.0.0.1:{port} ({codec})");
     }
 
     VideoStreams(children)

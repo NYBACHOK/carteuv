@@ -281,16 +281,13 @@ impl crux_core::App for CarteuvApp {
                     let right = &mut model.right;
 
                     if right.split {
-                        if right.bottom == view {
-                            right.top = view;
-                            right.bottom = RightView::Closed;
-                        } else if right.top == view {
+                        if right.bottom == view || right.top == view {
                             right.bottom = RightView::Closed;
                         } else {
                             right.bottom = view;
                         }
                     } else if right.top == view {
-                        right.top = RightView::Closed;
+                        // The tab is already the only open pane.
                     } else {
                         right.bottom = view;
                         right.split = true;
@@ -302,7 +299,10 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::MainSelect(pane) => {
                     let main = &mut model.main_view;
 
-                    if main.split {
+                    if pane == MainPane::Closed {
+                        main.selected = MainPane::Closed;
+                        main.split = false;
+                    } else if main.split {
                         if main.selected == pane {
                             main.split = false;
                         } else {
@@ -655,6 +655,7 @@ fn normalize_right_panel(right: &mut RightPanelModel) {
         || right.top == RightView::Closed
         || right.top == right.bottom
     {
+        right.bottom = RightView::Closed;
         right.split = false;
     }
 }

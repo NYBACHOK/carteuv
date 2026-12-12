@@ -36,27 +36,34 @@ impl VideoHistory {
 
     #[must_use]
     pub fn load(&self, channel: VideoChannel) -> Vec<String> {
-        self.db
-            .get(key(channel))
-            .ok()
-            .flatten()
-            .map(|value| {
-                String::from_utf8_lossy(&value)
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty())
-                    .take(MAX_ENTRIES)
-                    .map(ToOwned::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default()
+        match self.db.get(key(channel)) {
+            Ok(value) => value
+                .map(|value| {
+                    String::from_utf8_lossy(&value)
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .take(MAX_ENTRIES)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            Err(error) => {
+                tracing::debug!(error = ?error, "video history read failed");
+                Vec::new()
+            }
+        }
     }
 
     /// Add a URL to the front of a camera's history and return the new list.
     pub fn record(&self, channel: VideoChannel, url: &str) -> Vec<String> {
         let url = url.trim();
 
-        if url.is_empty() {
+        if url.is_empty()
+            || url
+                .chars()
+                .any(|character| character.is_control() || character.is_whitespace())
+        {
             return self.load(channel);
         }
 

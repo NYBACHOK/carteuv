@@ -46,6 +46,19 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
                         placeholder: "rtsp://127.0.0.1:8554/cam1",
                         spellcheck: "false",
                         oninput: move |event| url.set(event.value()),
+                        onblur: {
+                            let shell = shell.clone();
+                            let channel = editing.channel;
+                            move |_| {
+                                let value = url();
+                                if !value.trim().is_empty() {
+                                    shell.dispatch(Event::Ui(UiEvent::VideoSourceChanged {
+                                        channel,
+                                        url: value,
+                                    }));
+                                }
+                            }
+                        },
                     }
                     button {
                         class: "button compact",

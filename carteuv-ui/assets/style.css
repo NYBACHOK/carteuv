@@ -328,6 +328,12 @@ body {
   gap: 6px;
   align-items: center;
 }
+.bar-divider {
+  width: 24px;
+  height: 1px;
+  background: #1f2937;
+  margin: 2px 0;
+}
 .bar-btn {
   width: 32px;
   height: 32px;

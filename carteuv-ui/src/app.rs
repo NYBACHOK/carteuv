@@ -311,7 +311,7 @@ fn LeftBar(vm: Arc<ViewModel>) -> Element {
             div { class: "bar-group",
                 button {
                     class: if video_active { "bar-btn active" } else { "bar-btn" },
-                    title: "Show the video view; tap again to close, or MAP to split",
+                    title: "Tap to open, split or close the video view",
                     onclick: {
                         let shell = shell.clone();
                         move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Video)))
@@ -320,7 +320,7 @@ fn LeftBar(vm: Arc<ViewModel>) -> Element {
                 }
                 button {
                     class: if map_active { "bar-btn active" } else { "bar-btn" },
-                    title: "Show the map view; tap again to close, or VID to split",
+                    title: "Tap to open, split or close the map view",
                     onclick: {
                         let shell = shell.clone();
                         move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Map)))
