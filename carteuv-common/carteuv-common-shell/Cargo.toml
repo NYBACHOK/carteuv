@@ -1,0 +1,26 @@
+[package]
+name = "carteuv-common-shell"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+video = ["dep:carteuv-common-video"]
+
+[dependencies]
+carteuv-common-link.workspace = true
+carteuv-common-scan.workspace = true
+carteuv-common-storage.workspace = true
+carteuv-common-tiles.workspace = true
+carteuv-common-video = { workspace = true, optional = true }
+carteuv-core.workspace = true
+crux_core.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

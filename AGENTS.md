@@ -17,9 +17,11 @@ real-world use.
 
 - Keep all I/O and runtime work out of `carteuv-core`. The core is a pure Crux
   application: model, events, effects, projection and view models.
-- `carteuv-common` is the Rust shell for Crux. MAVLink, UDP scanning, tile
-  downloads, sled cache access and forwarding belong here.
-- `carteuv-ui` only dispatches core events and renders `ViewModel`.
+- `carteuv-common-*` crates contain the Rust shell for Crux. Link, scan, tile,
+  storage, video and runtime work stay in their respective crates.
+- `carteuv-ui-*` crates render the UI. `carteuv-ui` is only the application root
+  that composes the map, panels, video and icons; the feature crates only
+  dispatch core events and render `ViewModel`.
 - Do not add tests unless the user asks. A dev simulator exists instead.
 - Run `cargo fmt` and `cargo clippy` after changes. The workspace warns on
   `clippy::pedantic`; keep the output clean and let CI promote warnings with
@@ -52,20 +54,25 @@ feature.
 | `carteuv-core/src/events.rs` | core events (UI, link, telemetry, tiles) |
 | `carteuv-core/src/effects.rs` | shell effects/operations |
 | `carteuv-core/src/geo.rs` | Web-Mercator projection, tile layout, trails |
-| `carteuv-common/src/shell.rs` | Tokio runtime, Crux effect runner, UI subscription |
-| `carteuv-common/src/link.rs` | MAVLink transport, decode, stats, fan-out |
-| `carteuv-common/src/messages.rs` | inspector field extraction from generated message data |
-| `carteuv-common/src/mission.rs` | mission download request/response helpers |
-| `carteuv-common/src/params.rs` | parameter decoding, grouping and PARAM_REQUEST_LIST construction |
-| `carteuv-common/src/scan.rs` | UDP MAVLink port autodetection |
-| `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
-| `carteuv-common/src/video.rs` | GStreamer RTSP/UDP H.264/H.265 video feeds |
-| `carteuv-common/src/video_history.rs` | five recent stream URLs per camera in sled |
-| `carteuv-common/examples/sim.rs` | local MAVLink simulator |
+| `carteuv-common/carteuv-common-shell/src/shell.rs` | Tokio runtime, Crux effect runner, UI subscription |
+| `carteuv-common/carteuv-common-link/src/link.rs` | MAVLink transport, decode, stats, fan-out |
+| `carteuv-common/carteuv-common-link/src/messages.rs` | inspector field extraction from generated message data |
+| `carteuv-common/carteuv-common-link/src/mission.rs` | mission download request/response helpers |
+| `carteuv-common/carteuv-common-link/src/params.rs` | parameter decoding, grouping and PARAM_REQUEST_LIST construction |
+| `carteuv-common/carteuv-common-scan/src/lib.rs` | UDP MAVLink port autodetection |
+| `carteuv-common/carteuv-common-tiles/src/lib.rs` | tile network fetch |
+| `carteuv-common/carteuv-common-storage/src/tile_store.rs` | persistent sled tile cache |
+| `carteuv-common/carteuv-common-video/src/lib.rs` | GStreamer RTSP/UDP H.264/H.265 video feeds |
+| `carteuv-common/carteuv-common-storage/src/video_history.rs` | five recent stream URLs per camera in sled |
+| `carteuv-common/carteuv-common-link/examples/sim.rs` | local MAVLink and video simulator |
+| `carteuv-ui/src/app.rs` | application root and component composition |
+| `carteuv-ui/carteuv-ui-map/src/lib.rs` | map panel, trails and mission rendering |
+| `carteuv-ui/carteuv-ui-map/src/viewport.rs` | native window-size hook and `MapResize` reporting |
+| `carteuv-ui/carteuv-ui-panels/src/lib.rs` | inspector, messages and parameters panes |
+| `carteuv-ui/carteuv-ui-video/src/lib.rs` | video pane, camera tabs, source editor and history |
+| `carteuv-ui/carteuv-ui-icons/src/icons/*.rs` | one SVG icon per file, included with `include!` |
 | `carteuv-ui/assets/style.css` | application stylesheet (`include_str!` from `style.rs`) |
 | `carteuv-ui/assets/icon.svg` | brand icon, also mirrored by the generated native window icon |
-| `carteuv-ui/src/viewport.rs` | native window-size hook and `MapResize` reporting |
-| `carteuv-ui/src/video_panel.rs` | video pane, camera tabs, source editor and history |
 | `scripts/package-linux.sh` | local `.deb` / `.rpm` packaging |
 | `carteuv-ui/Cargo.toml` | cargo-packager metadata for macOS DMG and Windows NSIS |
 
@@ -112,7 +119,7 @@ Notes:
 Useful simulator commands:
 
 ```bash
-cargo run -p carteuv-common --example sim
+cargo run -p carteuv-common-link --example sim
 cargo run
 ```
 
@@ -142,7 +149,7 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
 
 - The map is a single inline SVG. The view box is the actual map area size,
   reported by `UiEvent::MapResize`.
-- Tiles are downloaded in `carteuv-common`, not by the renderer. They are
+- Tiles are downloaded in `carteuv-common-tiles`, not by the renderer. They are
   converted to data URLs and sent to the core as `TileData`.
 - The persistent cache uses sled. Keys are:
   `tile/{osm|sat}/{zoom:02}/{x:07}/{y:07}`.

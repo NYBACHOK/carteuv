@@ -1,17 +1,15 @@
 use std::sync::Arc;
 
-use carteuv_common::Shell;
+use carteuv_common_shell::Shell;
 use carteuv_core::{Event, LinkPhase, MainPane, UiEvent, ViewModel, flight_modes_for};
 use dioxus::prelude::*;
 
-use crate::{
-    icons,
-    map::MapPanel,
-    panels::RightPanel,
-    style::APP_CSS,
-    util::{bitrate, message_rate, phase_class},
-    video_panel::VideoPanel,
-};
+use crate::style::APP_CSS;
+use carteuv_ui_common::{bitrate, bytes, message_rate, phase_class};
+use carteuv_ui_icons as icons;
+use carteuv_ui_map::MapPanel;
+use carteuv_ui_panels::RightPanel;
+use carteuv_ui_video::VideoPanel;
 
 const APP_ICON: &str = include_str!("../assets/icon.svg");
 
@@ -280,7 +278,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                 }
                 div { class: "spacer" }
                 span { class: "count",
-                    "rx {vm.stats.total_messages} msgs / {crate::util::bytes(vm.stats.total_bytes)}"
+                    "rx {vm.stats.total_messages} msgs / {bytes(vm.stats.total_bytes)}"
                 }
             }
         }

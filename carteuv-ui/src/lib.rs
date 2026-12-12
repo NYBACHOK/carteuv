@@ -5,18 +5,12 @@
 //! desktop webview renderer without touching the components.
 
 mod app;
-mod icons;
-mod map;
-mod panels;
 mod style;
-mod util;
-mod video_panel;
-mod viewport;
 
 pub use app::Carteuv;
 
 pub fn run() {
-    carteuv_common::init_logging();
+    carteuv_common_shell::init_logging();
 
     #[cfg(all(feature = "native", feature = "webview"))]
     compile_error!(

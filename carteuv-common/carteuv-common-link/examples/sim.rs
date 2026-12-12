@@ -1,6 +1,6 @@
 //! Tiny `MAVLink` simulator for local UI development.
 //!
-//! Run `cargo run -p carteuv-common --example sim` and then start `CarteUV`.
+//! Run `cargo run -p carteuv-common-link --example sim` and then start `CarteUV`.
 //! The example broadcasts to `udpout:127.0.0.1:14550` and follows a short
 //! circular path around Kyiv.
 
@@ -32,7 +32,7 @@ use mavlink::{
 };
 use tokio::time;
 
-use carteuv_common::mission::count_message;
+use carteuv_common_link::mission::count_message;
 
 const SYSTEM_ID: u8 = 1;
 const COMPONENT_ID: u8 = 1;

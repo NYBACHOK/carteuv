@@ -19,9 +19,12 @@ use tokio::{
     },
 };
 
+use carteuv_common_link::LinkManager;
+use carteuv_common_scan::scan_ports;
+use carteuv_common_storage::VideoHistory;
+use carteuv_common_tiles::TileClient;
 #[cfg(feature = "video")]
-use crate::video::VideoClient;
-use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient, video_history::VideoHistory};
+use carteuv_common_video::VideoClient;
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 

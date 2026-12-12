@@ -1,32 +1,23 @@
-//! Raster tile downloader with a persistent sled cache.
+//! Raster tile downloader.
 //!
 //! The core deliberately never performs I/O. It emits a `FetchTiles` effect
-//! containing the tiles it needs; this client looks them up on disk, downloads
-//! the rest concurrently, stores the bytes in sled and feeds data URLs back as
-//! core events.
-//!
-//! Cache keys are `tile/{source}/{zoom:02}/{x:07}/{y:07}`. Because sled keeps
-//! keys ordered, a source/zoom zone can be scanned later with a prefix such as
-//! `tile/osm/16/` without adding a database schema.
+//! containing the tiles it needs; this client looks them up in the persistent
+//! tile store, downloads the rest concurrently, stores the bytes and feeds data
+//! URLs back as core events.
 
 use std::{
     collections::HashSet,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use carteuv_core::{Event, MapSource, TileData, TileKey, TileRequest};
+use carteuv_common_storage::TileStore;
+use carteuv_core::{Event, TileData, TileKey, TileRequest};
 use futures::StreamExt as _;
 use tokio::{runtime::Handle, sync::mpsc};
 
 const MAX_CONCURRENT_TILE_REQUESTS: usize = 8;
-const TILE_CACHE_ENV: &str = "CARTEUV_TILE_CACHE";
-const TILE_CACHE_DIR: &str = "carteuv/tiles";
-// Sled's in-memory page cache budget. The on-disk cache is intentionally
-// unbounded and can be removed manually; see README.
-const TILE_CACHE_MEMORY_BYTES: u64 = 64 * 1024 * 1024;
 const TILE_USER_AGENT: &str = concat!(
     "carteuv/",
     env!("CARGO_PKG_VERSION"),
@@ -34,69 +25,12 @@ const TILE_USER_AGENT: &str = concat!(
 );
 
 #[derive(Clone)]
-struct TileCache {
-    db: sled::Db,
-}
-
-impl TileCache {
-    fn open() -> Option<Self> {
-        let path = cache_path()?;
-
-        if let Err(error) = std::fs::create_dir_all(&path) {
-            tracing::warn!(path = %path.display(), error = ?error, "failed to create tile cache directory");
-            return None;
-        }
-
-        match sled::Config::new()
-            .path(&path)
-            .cache_capacity(TILE_CACHE_MEMORY_BYTES)
-            .open()
-        {
-            Ok(db) => {
-                tracing::info!(path = %path.display(), "tile cache opened");
-                Some(Self { db })
-            }
-            Err(error) => {
-                tracing::warn!(path = %path.display(), error = ?error, "failed to open tile cache");
-                None
-            }
-        }
-    }
-
-    fn load_many(&self, requests: &[TileRequest]) -> Vec<(TileKey, Vec<u8>)> {
-        requests
-            .iter()
-            .filter_map(|request| match self.db.get(cache_key(request.key)) {
-                Ok(Some(value)) => Some((request.key, value.to_vec())),
-                Ok(None) => None,
-                Err(error) => {
-                    tracing::debug!(error = ?error, "tile cache read failed");
-                    None
-                }
-            })
-            .collect()
-    }
-
-    fn store_many(&self, tiles: Vec<(TileKey, Vec<u8>)>) {
-        for (key, bytes) in tiles {
-            if let Err(error) = self.db.insert(cache_key(key), bytes) {
-                tracing::debug!(error = ?error, "tile cache write failed");
-            }
-        }
-
-        if let Err(error) = self.db.flush() {
-            tracing::debug!(error = ?error, "tile cache flush failed");
-        }
-    }
-}
-
-#[derive(Clone)]
 pub struct TileClient {
     client: reqwest::Client,
     in_flight: Arc<Mutex<HashSet<TileKey>>>,
     events: mpsc::Sender<Event>,
     handle: Handle,
-    cache: Option<TileCache>,
+    cache: Option<TileStore>,
 }
 
 impl TileClient {
@@ -120,7 +54,7 @@ impl TileClient {
             in_flight: Arc::new(Mutex::new(HashSet::new())),
             events,
             handle,
-            cache: TileCache::open(),
+            cache: TileStore::open(),
         }
     }
 
@@ -276,23 +210,6 @@ impl Drop for InFlightGuard {
             set.remove(key);
         }
     }
-}
-
-fn cache_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(TILE_CACHE_ENV) {
-        return Some(PathBuf::from(path));
-    }
-
-    dirs::cache_dir().map(|path| path.join(TILE_CACHE_DIR))
-}
-
-fn cache_key(key: TileKey) -> Vec<u8> {
-    let source = match key.source {
-        MapSource::OpenStreetMap => "osm",
-        MapSource::Satellite => "sat",
-    };
-
-    format!("tile/{source}/{:02}/{:07}/{:07}", key.zoom, key.x, key.y).into_bytes()
 }
 
 async fn fetch_one(client: &reqwest::Client, request: &TileRequest) -> anyhow::Result<Vec<u8>> {

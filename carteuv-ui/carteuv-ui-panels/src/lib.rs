@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use carteuv_common::Shell;
+use carteuv_common_shell::Shell;
 use carteuv_core::{Event, LinkPhase, RightView, UiEvent, ViewModel};
 use dioxus::prelude::*;
 
-use crate::icons;
-use crate::util::{format_value, severity_class};
+use carteuv_ui_common::{format_value, severity_class};
+use carteuv_ui_icons as icons;
 
 #[component]
 pub fn RightPanel(vm: Arc<ViewModel>) -> Element {

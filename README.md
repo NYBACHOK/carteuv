@@ -41,10 +41,20 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 | Crate | Responsibility |
 | --- | --- |
 | `carteuv-core` | Crux application: model, events, effects, map projection, view models. No I/O. |
-| `carteuv-common` | Rust shell for Crux: Tokio runtime, MAVLink transport, UDP scan, tile downloader, forwarding fan-out. |
-| `carteuv-ui` | Dioxus components and styling. Native renderer by default, webview variant behind a feature. |
+| `carteuv-common-link` | MAVLink transport, decoding, mission and parameter helpers, forwarding fan-out, simulator example. |
+| `carteuv-common-scan` | UDP MAVLink port autodetection. |
+| `carteuv-common-storage` | Persistent sled storage for map tiles and recent video sources. |
+| `carteuv-common-tiles` | Raster tile downloads and cache lookup. |
+| `carteuv-common-video` | GStreamer RTSP/UDP H.264/H.265 capture. |
+| `carteuv-common-shell` | Tokio runtime, Crux effect runner, UI subscription and logging. |
+| `carteuv-ui-common` | Shared UI formatting and geometry helpers. |
+| `carteuv-ui-icons` | Inline SVG activity-tab icons. |
+| `carteuv-ui-map` | Map panel, trails, mission rendering and map viewport sizing. |
+| `carteuv-ui-panels` | Inspector, messages and parameters panes. |
+| `carteuv-ui-video` | Video pane, camera tabs and stream source controls. |
+| `carteuv-ui` | Application root: window, top bar, activity bars and component composition. |
 
-The shell feeds decoded MAVLink events into the core and executes the core's effects. The UI only dispatches events and renders the latest `ViewModel`.
+The shell feeds decoded MAVLink events into the core and executes the core's effects. The UI crates only dispatch events and render the latest `ViewModel`.
 
 ## Build and run
 
@@ -57,7 +67,7 @@ The native renderer uses `dioxus-native`/Blitz with the Vello GPU renderer. A Vu
 Run the local MAVLink simulator in another terminal:
 
 ```bash
-cargo run -p carteuv-common --example sim
+cargo run -p carteuv-common-link --example sim
 ```
 
 The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text, parameters and a short mission on `udpout:127.0.0.1:14550`. It also starts two local video test streams on UDP ports `5600` (H.264) and `5601` (H.265), and responds to arm/disarm, flight-mode commands and mission requests. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local MAVLink port, `CARTEUV_SIM_VIDEO_PORT` to move the video streams, or `CARTEUV_SIM_VIDEO=0` to skip them.

@@ -1,0 +1,17 @@
+[package]
+name = "carteuv-ui-panels"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+carteuv-common-shell.workspace = true
+carteuv-core.workspace = true
+carteuv-ui-common.workspace = true
+carteuv-ui-icons.workspace = true
+dioxus.workspace = true
+
+[lints]
+workspace = true

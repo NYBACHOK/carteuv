@@ -644,25 +644,80 @@ dependencies = [
 ]
 
 [[package]]
-name = "carteuv-common"
+name = "carteuv-common-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "carteuv-core",
+ "chrono",
+ "mavlink",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "carteuv-common-scan"
+version = "0.1.0"
+dependencies = [
+ "carteuv-core",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "carteuv-common-shell"
+version = "0.1.0"
+dependencies = [
+ "carteuv-common-link",
+ "carteuv-common-scan",
+ "carteuv-common-storage",
+ "carteuv-common-tiles",
+ "carteuv-common-video",
+ "carteuv-core",
+ "crux_core",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "carteuv-common-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "carteuv-core",
+ "dirs",
+ "sled",
+ "tracing",
+]
+
+[[package]]
+name = "carteuv-common-tiles"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "carteuv-common-storage",
+ "carteuv-core",
+ "futures",
+ "reqwest",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "carteuv-common-video"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "carteuv-core",
- "chrono",
- "crux_core",
- "dirs",
  "futures",
  "gstreamer",
  "gstreamer-app",
- "mavlink",
- "reqwest",
- "serde_json",
- "sled",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -676,10 +731,58 @@ dependencies = [
 name = "carteuv-ui"
 version = "0.1.0"
 dependencies = [
- "carteuv-common",
+ "carteuv-common-shell",
  "carteuv-core",
+ "carteuv-ui-common",
+ "carteuv-ui-icons",
+ "carteuv-ui-map",
+ "carteuv-ui-panels",
+ "carteuv-ui-video",
  "dioxus",
  "dioxus-native",
+]
+
+[[package]]
+name = "carteuv-ui-common"
+version = "0.1.0"
+dependencies = [
+ "carteuv-core",
+]
+
+[[package]]
+name = "carteuv-ui-icons"
+version = "0.1.0"
+
+[[package]]
+name = "carteuv-ui-map"
+version = "0.1.0"
+dependencies = [
+ "carteuv-common-shell",
+ "carteuv-core",
+ "carteuv-ui-common",
+ "dioxus",
+ "dioxus-native",
+]
+
+[[package]]
+name = "carteuv-ui-panels"
+version = "0.1.0"
+dependencies = [
+ "carteuv-common-shell",
+ "carteuv-core",
+ "carteuv-ui-common",
+ "carteuv-ui-icons",
+ "dioxus",
+]
+
+[[package]]
+name = "carteuv-ui-video"
+version = "0.1.0"
+dependencies = [
+ "carteuv-common-shell",
+ "carteuv-core",
+ "carteuv-ui-icons",
+ "dioxus",
 ]
 
 [[package]]

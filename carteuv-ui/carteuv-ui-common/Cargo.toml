@@ -1,0 +1,13 @@
+[package]
+name = "carteuv-ui-common"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+carteuv-core.workspace = true
+
+[lints]
+workspace = true

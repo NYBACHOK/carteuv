@@ -1,0 +1,22 @@
+[package]
+name = "carteuv-ui-map"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+native = ["dep:dioxus-native"]
+webview = ["dioxus/desktop"]
+
+[dependencies]
+carteuv-common-shell.workspace = true
+carteuv-core.workspace = true
+carteuv-ui-common.workspace = true
+dioxus.workspace = true
+dioxus-native = { workspace = true, optional = true }
+
+[lints]
+workspace = true

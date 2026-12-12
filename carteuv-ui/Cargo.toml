@@ -9,12 +9,25 @@ description = "MAVLink ground control station with map, telemetry, parameters an
 
 [features]
 default = ["native"]
-native = ["dep:dioxus-native", "carteuv-common/video"]
-webview = ["dioxus/desktop", "carteuv-common/video"]
+native = [
+    "dep:dioxus-native",
+    "carteuv-common-shell/video",
+    "carteuv-ui-map/native",
+]
+webview = [
+    "dioxus/desktop",
+    "carteuv-common-shell/video",
+    "carteuv-ui-map/webview",
+]
 
 [dependencies]
-carteuv-common = { workspace = true, default-features = false }
+carteuv-common-shell = { workspace = true, default-features = false }
 carteuv-core.workspace = true
+carteuv-ui-common.workspace = true
+carteuv-ui-icons.workspace = true
+carteuv-ui-map.workspace = true
+carteuv-ui-panels.workspace = true
+carteuv-ui-video.workspace = true
 dioxus.workspace = true
 dioxus-native = { workspace = true, optional = true }
 

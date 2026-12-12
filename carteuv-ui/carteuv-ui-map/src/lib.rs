@@ -1,10 +1,12 @@
 use std::{cell::RefCell, fmt::Write as _, rc::Rc, sync::Arc};
 
-use carteuv_common::Shell;
+mod viewport;
+
+use carteuv_common_shell::Shell;
 use carteuv_core::{Event, MapSource, RightView, UiEvent, ViewModel};
 use dioxus::{html::input_data::MouseButton, prelude::*};
 
-use crate::{util::trail_points, viewport};
+use carteuv_ui_common::trail_points;
 
 const MAX_MISSION_MARKERS: usize = 250;
 const MAX_MISSION_LABELS: usize = 60;

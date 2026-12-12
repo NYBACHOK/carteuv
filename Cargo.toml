@@ -1,6 +1,20 @@
 [workspace]
 resolver = "3"
-members = ["carteuv-common", "carteuv-core", "carteuv-ui"]
+members = [
+    "carteuv-common/carteuv-common-link",
+    "carteuv-common/carteuv-common-scan",
+    "carteuv-common/carteuv-common-shell",
+    "carteuv-common/carteuv-common-storage",
+    "carteuv-common/carteuv-common-tiles",
+    "carteuv-common/carteuv-common-video",
+    "carteuv-core",
+    "carteuv-ui",
+    "carteuv-ui/carteuv-ui-common",
+    "carteuv-ui/carteuv-ui-icons",
+    "carteuv-ui/carteuv-ui-map",
+    "carteuv-ui/carteuv-ui-panels",
+    "carteuv-ui/carteuv-ui-video",
+]
 default-members = ["carteuv-ui"]
 
 [workspace.package]
@@ -60,8 +74,18 @@ gstreamer = "0.25"
 gstreamer-app = "0.25"
 
 # local
-carteuv-common.path = "carteuv-common"
+carteuv-common-link.path = "carteuv-common/carteuv-common-link"
+carteuv-common-scan.path = "carteuv-common/carteuv-common-scan"
+carteuv-common-shell.path = "carteuv-common/carteuv-common-shell"
+carteuv-common-storage.path = "carteuv-common/carteuv-common-storage"
+carteuv-common-tiles.path = "carteuv-common/carteuv-common-tiles"
+carteuv-common-video.path = "carteuv-common/carteuv-common-video"
 carteuv-core.path = "carteuv-core"
+carteuv-ui-common.path = "carteuv-ui/carteuv-ui-common"
+carteuv-ui-icons.path = "carteuv-ui/carteuv-ui-icons"
+carteuv-ui-map.path = "carteuv-ui/carteuv-ui-map"
+carteuv-ui-panels.path = "carteuv-ui/carteuv-ui-panels"
+carteuv-ui-video.path = "carteuv-ui/carteuv-ui-video"
 
 [workspace.lints.rust]
 rust_2018_idioms = "deny"

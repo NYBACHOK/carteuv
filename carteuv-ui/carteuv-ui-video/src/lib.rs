@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use carteuv_common::Shell;
+use carteuv_common_shell::Shell;
 use carteuv_core::{Event, UiEvent, VideoChannel, VideoPaneView, ViewModel};
 use dioxus::prelude::*;
 
-use crate::icons;
+use carteuv_ui_icons as icons;
 
 #[component]
 pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
