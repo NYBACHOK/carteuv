@@ -6,8 +6,8 @@ use crux_core::{Command, render::render};
 
 use crate::{
     effects::{
-        ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation, RequestParamsOperation,
-        ScanPortsOperation, SetForwardingOperation,
+        ArmDisarmOperation, ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation,
+        RequestParamsOperation, ScanPortsOperation, SetForwardingOperation,
     },
     events::{Event, LinkEvent, UiEvent},
     geo::{
@@ -183,6 +183,19 @@ impl crux_core::App for CarteuvApp {
                 UiEvent::ProxyRemove(target) => {
                     model.proxy_targets.retain(|item| item != &target);
                     commands.push(forwarding_command(model));
+                }
+
+                UiEvent::ToggleArmed => {
+                    if model.connection.phase == LinkPhase::Connected
+                        && let Some(vehicle) = &model.connection.vehicle
+                    {
+                        let command: Command<Effect, Event> =
+                            Command::notify_shell(ArmDisarmOperation {
+                                arm: !vehicle.armed,
+                            })
+                            .into();
+                        commands.push(command);
+                    }
                 }
 
                 UiEvent::InspectorFilterChanged(value) => {

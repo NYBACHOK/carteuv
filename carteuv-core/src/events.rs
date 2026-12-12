@@ -77,6 +77,8 @@ pub enum UiEvent {
     ProxyAdd,
     ProxyRemove(String),
 
+    ToggleArmed,
+
     InspectorFilterChanged(String),
     InspectorPauseToggle,
     InspectorClear,

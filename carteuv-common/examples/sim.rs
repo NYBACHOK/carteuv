@@ -11,14 +11,20 @@
     clippy::needless_update
 )]
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use mavlink::{
     AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
-        ATTITUDE_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA,
-        HOME_POSITION_DATA, MavAutopilot, MavMessage, MavModeFlag, MavState, MavType,
-        PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
+        ATTITUDE_DATA, COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
+        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
+        MavModeFlag, MavState, MavType, PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
     },
     types::CharArray,
 };
@@ -33,13 +39,41 @@ const HOME_ALT: f32 = 150.0;
 #[allow(clippy::too_many_lines)]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let connection = mavlink::connect_async::<MavMessage>("udpout:127.0.0.1:14550").await?;
+    let port = std::env::var("CARTEUV_SIM_PORT").unwrap_or_else(|_| "14550".to_owned());
+    let url = format!("udpout:127.0.0.1:{port}");
+    let connection = Arc::new(mavlink::connect_async::<MavMessage>(&url).await?);
+    let armed = Arc::new(AtomicBool::new(true));
+    let receive_connection = Arc::clone(&connection);
+    let receive_armed = Arc::clone(&armed);
+
+    tokio::spawn(async move {
+        loop {
+            match receive_connection.recv().await {
+                Ok((
+                    _header,
+                    MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+                        command: MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                        param1,
+                        ..
+                    }),
+                )) => {
+                    receive_armed.store(param1 > 0.5, Ordering::Relaxed);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::debug!(error = ?error, "simulator receive failed");
+                    time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    });
+
     let mut sequence = 0_u8;
     let mut interval = time::interval(Duration::from_millis(500));
     let started = time::Instant::now();
     let mut status_index = 0_usize;
 
-    println!("simulating MAVLink on udpout:127.0.0.1:14550");
+    println!("simulating MAVLink on {url}");
 
     loop {
         interval.tick().await;
@@ -57,12 +91,17 @@ async fn main() -> anyhow::Result<()> {
         };
         sequence = sequence.wrapping_add(1);
 
+        let base_mode = if armed.load(Ordering::Relaxed) {
+            MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
+        } else {
+            MavModeFlag::empty()
+        };
         let messages = vec![
             MavMessage::HEARTBEAT(HEARTBEAT_DATA {
                 custom_mode: 0,
                 mavtype: MavType::MAV_TYPE_QUADROTOR,
                 autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
-                base_mode: MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED,
+                base_mode,
                 system_status: MavState::MAV_STATE_ACTIVE,
                 mavlink_version: 3,
             }),

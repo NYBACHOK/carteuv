@@ -26,8 +26,9 @@ use carteuv_core::{
 use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader, Message,
     dialects::ardupilotmega::{
-        GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA,
-        HOME_POSITION_DATA, MavMessage, MavModeFlag, MavState, MavType, PARAM_REQUEST_LIST_DATA,
+        COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA, GPS2_RAW_DATA,
+        HEARTBEAT_DATA, HOME_POSITION_DATA, MavCmd, MavMessage, MavModeFlag, MavState, MavType,
+        PARAM_REQUEST_LIST_DATA,
     },
 };
 use tokio::{
@@ -324,6 +325,39 @@ impl LinkManager {
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, "failed to request MAVLink parameters");
+        }
+    }
+
+    pub async fn set_armed(&self, arm: bool) {
+        let connection = {
+            let active = self.active.lock().await;
+            active.as_ref().map(|active| Arc::clone(&active.connection))
+        };
+        let Some(connection) = connection else {
+            return;
+        };
+
+        let message = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            target_system: self.system_id.load(Ordering::Relaxed),
+            target_component: self.component_id.load(Ordering::Relaxed),
+            command: MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+            confirmation: 0,
+            param1: if arm { 1.0 } else { 0.0 },
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            param5: 0.0,
+            param6: 0.0,
+            param7: 0.0,
+        });
+        let header = MavHeader {
+            system_id: GCS_SYSTEM_ID,
+            component_id: GCS_COMPONENT_ID,
+            sequence: 0,
+        };
+
+        if let Err(error) = connection.send(&header, &message).await {
+            tracing::warn!(error = ?error, arm, "failed to send arm/disarm command");
         }
     }
 }

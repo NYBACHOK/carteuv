@@ -108,7 +108,7 @@ cargo run
 ```
 
 The simulator publishes on `udpout:127.0.0.1:14550`; the app auto-scans and
-connects.
+connects. Set `CARTEUV_SIM_PORT` to use another local UDP port.
 
 ## Important implementation details
 
@@ -152,7 +152,9 @@ The workspace MSRV is Rust 1.90 (inherited from `crux_core`).
 - Auto-scan binds candidate UDP ports in parallel and looks for a MAVLink
   frame; it then reconnects the real `udpin` socket.
 - The app sends a GCS heartbeat. Parameters are requested with
-  `PARAM_REQUEST_LIST`.
+  `PARAM_REQUEST_LIST`. The arm/disarm button sends
+  `MAV_CMD_COMPONENT_ARM_DISARM` via `COMMAND_LONG`; the UI state is updated
+  from the next heartbeat, not optimistically.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

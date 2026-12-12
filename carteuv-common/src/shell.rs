@@ -175,6 +175,12 @@ impl EffectRunner {
                         runner.link.request_params().await;
                     });
                 }
+                Effect::ArmDisarm(request) => {
+                    let runner = self.clone();
+                    self.handle.spawn(async move {
+                        runner.link.set_armed(request.operation.arm).await;
+                    });
+                }
                 Effect::FetchTiles(request) => {
                     self.tiles.fetch(request.operation.tiles);
                 }

@@ -71,6 +71,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
         .filter(|tile| tile.data_url.is_some())
         .count();
     let tiles_total = vm.map.tiles.len();
+    let armed = vm.connection.vehicle.as_ref().map(|vehicle| vehicle.armed);
     let vehicle = vm
         .connection
         .vehicle
@@ -134,6 +135,20 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                     span { "{phase.label()}" }
                     if let Some(url) = &vm.connection.url {
                         span { class: "count", " {url}" }
+                    }
+                }
+
+                if phase == LinkPhase::Connected
+                    && let Some(armed) = armed
+                {
+                    button {
+                        class: if armed { "button danger" } else { "button primary" },
+                        title: "Send MAV_CMD_COMPONENT_ARM_DISARM",
+                        onclick: {
+                            let shell = shell.clone();
+                            move |_| shell.dispatch(Event::Ui(UiEvent::ToggleArmed))
+                        },
+                        if armed { "DISARM" } else { "ARM" }
                     }
                 }
 
