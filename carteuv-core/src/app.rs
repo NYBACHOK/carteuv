@@ -303,11 +303,13 @@ impl crux_core::App for CarteuvApp {
                         main.selected = MainPane::Closed;
                         main.split = false;
                     } else if main.split {
-                        if main.selected == pane {
-                            main.split = false;
-                        } else {
-                            main.selected = pane;
-                        }
+                        // In split mode each tab is visible; tapping one closes
+                        // that pane and leaves the other as a single view.
+                        main.selected = match pane {
+                            MainPane::Video => MainPane::Map,
+                            _ => MainPane::Video,
+                        };
+                        main.split = false;
                     } else if main.selected == pane {
                         main.selected = MainPane::Closed;
                     } else if main.selected == MainPane::Closed {
