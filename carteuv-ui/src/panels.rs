@@ -96,13 +96,16 @@ fn view_button(
         RightView::Params => icons::PARAMS,
         RightView::Closed => "",
     };
+    let has_icon = !icon.is_empty();
 
     rsx! {
         button {
             class: if active { "bar-btn active" } else { "bar-btn" },
             title: "{title}",
             onclick: move |_| shell.dispatch(Event::Ui(event.clone())),
-            span { class: "bar-icon", dangerous_inner_html: icon }
+            if has_icon {
+                span { class: "bar-icon", dangerous_inner_html: icon }
+            }
             span { "{label}" }
         }
     }
