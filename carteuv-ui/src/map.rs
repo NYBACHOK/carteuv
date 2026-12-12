@@ -1,7 +1,7 @@
 use std::{cell::RefCell, fmt::Write as _, rc::Rc, sync::Arc};
 
 use carteuv_common::Shell;
-use carteuv_core::{Event, MapSource, UiEvent, ViewModel};
+use carteuv_core::{Event, MapSource, RightView, UiEvent, ViewModel};
 use dioxus::{html::input_data::MouseButton, prelude::*};
 
 use crate::{util::trail_points, viewport};
@@ -14,18 +14,17 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
     let map = &vm.map;
     let drag_last = use_hook(|| Rc::new(RefCell::new(None::<(f64, f64)>)));
-    let map_size = viewport::use_map_size();
+    let window_size = viewport::use_window_size();
     let split = vm.main_view.split;
+    let right_open = vm.right.top != RightView::Closed || vm.right.bottom != RightView::Closed;
 
-    use_effect(use_reactive((&split,), {
+    use_effect(use_reactive((&split, &right_open), {
         let shell = shell.clone();
-        move |(split,)| {
-            let (width, height) = map_size();
-            let height = if split { (height - 2.0) * 0.5 } else { height };
-            shell.dispatch(Event::Ui(UiEvent::MapResize {
-                width,
-                height: height.max(1.0),
-            }));
+        move |(split, right_open)| {
+            let (window_width, window_height) = window_size();
+            let (width, height) =
+                viewport::map_dimensions(window_width, window_height, split, right_open);
+            shell.dispatch(Event::Ui(UiEvent::MapResize { width, height }));
         }
     }));
 

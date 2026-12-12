@@ -13,26 +13,23 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
     let split = right.split;
     let top = right.top;
     let bottom = right.bottom;
-    let split_label = if split { "ONE" } else { "SPLIT" };
-    let split_title = if split {
-        "Collapse to a single pane"
-    } else {
-        "Split between two views"
-    };
+    let open = top != RightView::Closed || bottom != RightView::Closed;
 
     rsx! {
-        aside { class: "right-panel",
-            div { class: "right-content",
-                if split {
-                    div { class: "pane split-top",
-                        {pane(top, &vm, &shell)}
-                    }
-                    div { class: "pane split-bottom",
-                        {pane(bottom, &vm, &shell)}
-                    }
-                } else {
-                    div { class: "pane single",
-                        {pane(top, &vm, &shell)}
+        aside { class: if open { "right-panel" } else { "right-panel closed" },
+            if open {
+                div { class: "right-content",
+                    if split {
+                        div { class: "pane split-top",
+                            {pane(top, &vm, &shell)}
+                        }
+                        div { class: "pane split-bottom",
+                            {pane(bottom, &vm, &shell)}
+                        }
+                    } else {
+                        div { class: "pane single",
+                            {pane(top, &vm, &shell)}
+                        }
                     }
                 }
             }
@@ -45,21 +42,27 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
                 }
 
                 div { class: "bar-group",
-                    if split {
-                        {view_button("INS", RightView::Inspector, bottom, false, &shell)}
-                        {view_button("MSG", RightView::Messages, bottom, false, &shell)}
-                        {view_button("PAR", RightView::Params, bottom, false, &shell)}
-                        div { class: "bar-divider" }
-                    }
-                    button {
-                        class: "bar-btn split",
-                        title: "{split_title}",
-                        onclick: {
-                            let shell = shell.clone();
-                            move |_| shell.dispatch(Event::Ui(UiEvent::RightToggleSplit))
-                        },
-                        "{split_label}"
-                    }
+                    {view_button(
+                        "INS",
+                        RightView::Inspector,
+                        if split { bottom } else { RightView::Closed },
+                        false,
+                        &shell,
+                    )}
+                    {view_button(
+                        "MSG",
+                        RightView::Messages,
+                        if split { bottom } else { RightView::Closed },
+                        false,
+                        &shell,
+                    )}
+                    {view_button(
+                        "PAR",
+                        RightView::Params,
+                        if split { bottom } else { RightView::Closed },
+                        false,
+                        &shell,
+                    )}
                 }
             }
         }
@@ -148,6 +151,7 @@ fn pane_controls(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
                 }
             }
         }
+        RightView::Closed => rsx! {},
         RightView::Params => {
             let shell_filter = shell.clone();
             let shell_request = shell.clone();
@@ -179,6 +183,7 @@ fn pane_body(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
         RightView::Inspector => inspector_body(vm, shell),
         RightView::Messages => messages_body(vm),
         RightView::Params => params_body(vm, shell),
+        RightView::Closed => rsx! {},
     }
 }
 

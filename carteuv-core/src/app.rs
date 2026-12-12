@@ -16,7 +16,8 @@ use crate::{
     },
     model::{
         GeoPoint, GpsSample, InspectorView, LinkPhase, MainPane, MapSource, MessageInfo, Model,
-        Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
+        RightPanelModel, RightView, Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel,
+        flight_modes_for,
     },
 };
 
@@ -266,20 +267,55 @@ impl crux_core::App for CarteuvApp {
                 }
 
                 UiEvent::RightSelectTop(view) => {
-                    model.right.top = view;
+                    let right = &mut model.right;
+
+                    if right.top == view {
+                        right.top = RightView::Closed;
+                    } else {
+                        right.top = view;
+                    }
+
+                    normalize_right_panel(right);
                 }
                 UiEvent::RightSelectBottom(view) => {
-                    model.right.bottom = view;
-                }
-                UiEvent::RightToggleSplit => {
-                    model.right.split = !model.right.split;
+                    let right = &mut model.right;
+
+                    if right.split {
+                        if right.bottom == view {
+                            right.top = view;
+                            right.bottom = RightView::Closed;
+                        } else if right.top == view {
+                            right.bottom = RightView::Closed;
+                        } else {
+                            right.bottom = view;
+                        }
+                    } else if right.top == view {
+                        right.top = RightView::Closed;
+                    } else {
+                        right.bottom = view;
+                        right.split = true;
+                    }
+
+                    normalize_right_panel(right);
                 }
 
                 UiEvent::MainSelect(pane) => {
-                    model.main_view.selected = pane;
-                }
-                UiEvent::MainToggleSplit => {
-                    model.main_view.split = !model.main_view.split;
+                    let main = &mut model.main_view;
+
+                    if main.split {
+                        if main.selected == pane {
+                            main.split = false;
+                        } else {
+                            main.selected = pane;
+                        }
+                    } else if main.selected == pane {
+                        main.selected = MainPane::Closed;
+                    } else if main.selected == MainPane::Closed {
+                        main.selected = pane;
+                    } else {
+                        main.selected = pane;
+                        main.split = true;
+                    }
                 }
                 UiEvent::VideoSelectChannel(channel) => {
                     model.video_editing = channel;
@@ -468,6 +504,9 @@ impl crux_core::App for CarteuvApp {
                     model.video.errors[index] = Some(error);
                 }
             }
+            Event::VideoHistory { channel, entries } => {
+                model.video.history[channel.index()] = entries;
+            }
             Event::Heartbeat(info) => {
                 let target_changed = model.connection.system_id != Some(info.system_id)
                     || model.connection.component_id != Some(info.component_id);
@@ -606,6 +645,20 @@ impl crux_core::App for CarteuvApp {
     }
 }
 
+fn normalize_right_panel(right: &mut RightPanelModel) {
+    if right.top == RightView::Closed && right.bottom != RightView::Closed {
+        right.top = right.bottom;
+        right.bottom = RightView::Closed;
+    }
+
+    if right.bottom == RightView::Closed
+        || right.top == RightView::Closed
+        || right.top == right.bottom
+    {
+        right.split = false;
+    }
+}
+
 fn video_pane_view(model: &Model, channel: VideoChannel) -> VideoPaneView {
     let index = channel.index();
     let frame = model.video.frames[index].as_ref();
@@ -620,6 +673,7 @@ fn video_pane_view(model: &Model, channel: VideoChannel) -> VideoPaneView {
         source_url: source.url.clone(),
         codec: source.codec,
         running: model.video.running[index],
+        history: model.video.history[index].clone(),
     }
 }
 

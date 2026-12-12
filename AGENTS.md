@@ -60,11 +60,12 @@ feature.
 | `carteuv-common/src/scan.rs` | UDP MAVLink port autodetection |
 | `carteuv-common/src/tiles.rs` | tile network fetch + persistent sled cache |
 | `carteuv-common/src/video.rs` | GStreamer RTSP/UDP H.264/H.265 video feeds |
+| `carteuv-common/src/video_history.rs` | five recent stream URLs per camera in sled |
 | `carteuv-common/examples/sim.rs` | local MAVLink simulator |
 | `carteuv-ui/assets/style.css` | application stylesheet (`include_str!` from `style.rs`) |
 | `carteuv-ui/assets/icon.svg` | brand icon, also mirrored by the generated native window icon |
 | `carteuv-ui/src/viewport.rs` | native window-size hook and `MapResize` reporting |
-| `carteuv-ui/src/video_panel.rs` | left video panel, split/one panes and feed selection |
+| `carteuv-ui/src/video_panel.rs` | video pane, camera tabs, source editor and history |
 | `scripts/package-linux.sh` | local `.deb` / `.rpm` packaging |
 | `carteuv-ui/Cargo.toml` | cargo-packager metadata for macOS DMG and Windows NSIS |
 
@@ -192,8 +193,12 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   re-encodes frames as JPEG data URLs and sends `VideoFrame` events. Running
   cameras are stacked vertically in the video pane; the main view shows the
   video or map full-height, or the map on top and video below in split mode
-  (`MainPane`/`MainViewModel`). There is no audio path and no bundled GStreamer
-  runtime.
+  (`MainPane`/`MainViewModel`). Tapping the other tab opens split mode; tapping
+  the active tab collapses or closes it (`MainPane::Closed` /
+  `RightView::Closed`). The shell keeps the five most recent URLs per camera in
+  sled (`CARTEUV_VIDEO_HISTORY`, default `~/.cache/carteuv/video-history`) and
+  reports them back as `Event::VideoHistory`. There is no audio path and no
+  bundled GStreamer runtime.
 - Forwarding re-encodes decoded messages with the original header to each
   `udpout:` target. Unknown message IDs are not forwarded.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,

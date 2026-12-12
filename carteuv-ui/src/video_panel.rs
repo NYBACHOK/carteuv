@@ -14,6 +14,16 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
         .iter()
         .filter(|camera| camera.running)
         .collect::<Vec<_>>();
+    let mut url = use_signal(|| editing.source_url.clone());
+    let editing_channel = editing.channel;
+    let source_url = editing.source_url.clone();
+
+    use_effect(use_reactive(
+        (&editing_channel, &source_url),
+        move |(_, source)| {
+            url.set(source);
+        },
+    ));
 
     rsx! {
         aside { class: "video-panel",
@@ -32,19 +42,10 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
                     input {
                         class: "input video-url",
                         r#type: "text",
-                        value: "{editing.source_url}",
+                        value: "{url}",
                         placeholder: "rtsp://127.0.0.1:8554/cam1",
                         spellcheck: "false",
-                        oninput: {
-                            let shell = shell.clone();
-                            let channel = editing.channel;
-                            move |event| {
-                                shell.dispatch(Event::Ui(UiEvent::VideoSourceChanged {
-                                    channel,
-                                    url: event.value(),
-                                }));
-                            }
-                        }
+                        oninput: move |event| url.set(event.value()),
                     }
                     button {
                         class: "button compact",
@@ -58,12 +59,19 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
                     }
                     button {
                         class: "button compact primary",
-                        disabled: editing.source_url.trim().is_empty(),
+                        disabled: url().trim().is_empty(),
                         title: if editing.running { "Restart this camera with the current source" } else { "Start this camera" },
                         onclick: {
                             let shell = shell.clone();
                             let channel = editing.channel;
-                            move |_| shell.dispatch(Event::Ui(UiEvent::VideoStart(channel)))
+                            move |_| {
+                                let value = url();
+                                shell.dispatch(Event::Ui(UiEvent::VideoSourceChanged {
+                                    channel,
+                                    url: value,
+                                }));
+                                shell.dispatch(Event::Ui(UiEvent::VideoStart(channel)));
+                            }
                         },
                         if editing.running { "Restart" } else { "Start" }
                     }
@@ -76,6 +84,31 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
                                 move |_| shell.dispatch(Event::Ui(UiEvent::VideoStop(channel)))
                             },
                             "Stop"
+                        }
+                    }
+                }
+
+                if !editing.history.is_empty() {
+                    div { class: "video-history",
+                        span { class: "video-history-label", "Recent:" }
+                        for entry in editing.history.iter() {
+                            button {
+                                class: "video-history-btn",
+                                title: "{entry}",
+                                onclick: {
+                                    let shell = shell.clone();
+                                    let channel = editing.channel;
+                                    let entry = entry.clone();
+                                    move |_| {
+                                        url.set(entry.clone());
+                                        shell.dispatch(Event::Ui(UiEvent::VideoSourceChanged {
+                                            channel,
+                                            url: entry.clone(),
+                                        }));
+                                    }
+                                },
+                                "{entry}"
+                            }
                         }
                     }
                 }

@@ -10,6 +10,7 @@ mod text;
 pub mod tiles;
 #[cfg(feature = "video")]
 pub mod video;
+pub mod video_history;
 
 pub use shell::Shell;
 

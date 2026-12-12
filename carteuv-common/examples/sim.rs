@@ -12,6 +12,7 @@
 )]
 
 use std::{
+    process::{Child, Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -114,6 +115,8 @@ async fn main() -> anyhow::Result<()> {
     let mut status_index = 0_usize;
 
     println!("simulating MAVLink on {url}");
+    let video_streams = Arc::new(std::sync::Mutex::new(spawn_video_streams()));
+    spawn_video_shutdown(Arc::clone(&video_streams));
 
     loop {
         interval.tick().await;
@@ -306,6 +309,124 @@ async fn send_sim_message(connection: &Arc<AsyncConnection<MavMessage>>, message
     if let Err(error) = connection.send(&header, message).await {
         tracing::debug!(error = ?error, "simulator mission response failed");
     }
+}
+
+struct VideoStreams(Vec<Child>);
+
+impl VideoStreams {
+    fn stop(&mut self) {
+        for child in &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.0.clear();
+    }
+}
+
+impl Drop for VideoStreams {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn spawn_video_shutdown(streams: Arc<std::sync::Mutex<VideoStreams>>) {
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+
+            if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+            } else {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+
+        if let Ok(mut streams) = streams.lock() {
+            streams.stop();
+        }
+        std::process::exit(0);
+    });
+}
+
+fn spawn_video_streams() -> VideoStreams {
+    if std::env::var("CARTEUV_SIM_VIDEO")
+        .is_ok_and(|value| matches!(value.as_str(), "0" | "false" | "off"))
+    {
+        return VideoStreams(Vec::new());
+    }
+
+    let base_port = std::env::var("CARTEUV_SIM_VIDEO_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(5600);
+    let streams = [
+        (base_port, "ball", "x264enc", "rtph264pay"),
+        (
+            base_port.saturating_add(1),
+            "smpte",
+            "x265enc",
+            "rtph265pay",
+        ),
+    ];
+    let mut children = Vec::new();
+
+    for (port, pattern, encoder, payloader) in streams {
+        let port_arg = format!("port={port}");
+        let result = Command::new("gst-launch-1.0")
+            .args([
+                "-q",
+                "videotestsrc",
+                "is-live=true",
+                &format!("pattern={pattern}"),
+                "!",
+                "video/x-raw,width=640,height=360,framerate=30/1",
+                "!",
+                encoder,
+                "tune=zerolatency",
+                "speed-preset=ultrafast",
+                "key-int-max=12",
+                "!",
+                payloader,
+                "pt=96",
+                "config-interval=-1",
+                "!",
+                "udpsink",
+                "host=127.0.0.1",
+                &port_arg,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+
+        match result {
+            Ok(child) => children.push(child),
+            Err(error) => {
+                println!(
+                    "video test stream on port {port} unavailable ({error}); \
+                     install GStreamer and its good/libav plugins"
+                );
+            }
+        }
+    }
+
+    if !children.is_empty() {
+        println!(
+            "simulating video: udp://127.0.0.1:{base_port} (H264), \
+             udp://127.0.0.1:{} (H265)",
+            base_port.saturating_add(1)
+        );
+    }
+
+    VideoStreams(children)
 }
 
 fn char_array<const N: usize>(text: &str) -> CharArray<N> {

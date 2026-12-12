@@ -41,7 +41,9 @@ pub fn Carteuv() -> Element {
             div { class: "workspace",
                 LeftBar { vm: vm.clone() }
                 div { class: if vm.main_view.split { "main-area split" } else { "main-area" },
-                    if vm.main_view.split {
+                    if !vm.main_view.split && vm.main_view.selected == MainPane::Closed {
+                        Branding {}
+                    } else if vm.main_view.split {
                         MapPanel { vm: vm.clone() }
                         VideoPanel { vm: vm.clone() }
                     } else if vm.main_view.selected == MainPane::Video {
@@ -285,28 +287,31 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 }
 
 #[component]
+fn Branding() -> Element {
+    let version = env!("CARGO_PKG_VERSION");
+
+    rsx! {
+        div { class: "branding",
+            div { class: "branding-icon", dangerous_inner_html: APP_ICON }
+            div { class: "branding-title", "CARTEUV" }
+            div { class: "branding-sub", "MAVLINK GCS" }
+            div { class: "branding-version", "v{version}" }
+        }
+    }
+}
+
+#[component]
 fn LeftBar(vm: Arc<ViewModel>) -> Element {
     let shell = use_context::<Shell>();
     let video_active = vm.main_view.selected == MainPane::Video;
     let map_active = vm.main_view.selected == MainPane::Map;
-    let split_class = if vm.main_view.split {
-        "bar-btn split active"
-    } else {
-        "bar-btn split"
-    };
-    let split_label = if vm.main_view.split { "ONE" } else { "SPLIT" };
-    let split_title = if vm.main_view.split {
-        "Collapse to a single main view"
-    } else {
-        "Show the map above the video"
-    };
 
     rsx! {
         aside { class: "bar left",
             div { class: "bar-group",
                 button {
                     class: if video_active { "bar-btn active" } else { "bar-btn" },
-                    title: "Show the video view",
+                    title: "Show the video view; tap again to close, or MAP to split",
                     onclick: {
                         let shell = shell.clone();
                         move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Video)))
@@ -315,24 +320,12 @@ fn LeftBar(vm: Arc<ViewModel>) -> Element {
                 }
                 button {
                     class: if map_active { "bar-btn active" } else { "bar-btn" },
-                    title: "Show the map view",
+                    title: "Show the map view; tap again to close, or VID to split",
                     onclick: {
                         let shell = shell.clone();
                         move |_| shell.dispatch(Event::Ui(UiEvent::MainSelect(MainPane::Map)))
                     },
                     "MAP"
-                }
-            }
-
-            div { class: "bar-group",
-                button {
-                    class: "{split_class}",
-                    title: "{split_title}",
-                    onclick: {
-                        let shell = shell.clone();
-                        move |_| shell.dispatch(Event::Ui(UiEvent::MainToggleSplit))
-                    },
-                    "{split_label}"
                 }
             }
         }

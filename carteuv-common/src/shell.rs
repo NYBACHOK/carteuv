@@ -9,7 +9,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use carteuv_core::{CarteuvApp, Event, UiEvent, ViewModel};
+use carteuv_core::{CarteuvApp, Event, UiEvent, VideoChannel, ViewModel};
 use crux_core::Core;
 use tokio::{
     runtime::{Builder, Handle, Runtime},
@@ -21,7 +21,7 @@ use tokio::{
 
 #[cfg(feature = "video")]
 use crate::video::VideoClient;
-use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient};
+use crate::{link::LinkManager, scan::scan_ports, tiles::TileClient, video_history::VideoHistory};
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 
@@ -49,6 +49,20 @@ impl Shell {
 
         let (event_tx, mut event_rx) = mpsc::channel::<Event>(EVENT_QUEUE_CAPACITY);
         let (view_tx, view_rx) = watch::channel(Arc::new(ViewModel::default()));
+        let history = match VideoHistory::open() {
+            Ok(history) => Some(Arc::new(history)),
+            Err(error) => {
+                tracing::warn!(error = ?error, "video history is unavailable");
+                None
+            }
+        };
+
+        if let Some(history) = &history {
+            for channel in VideoChannel::ALL {
+                let entries = history.load(channel);
+                let _ = event_tx.try_send(Event::VideoHistory { channel, entries });
+            }
+        }
 
         let runner = EffectRunner {
             core: Arc::new(Core::<CarteuvApp>::new()),
@@ -56,6 +70,7 @@ impl Shell {
             generation: Arc::new(AtomicU64::new(0)),
             events: event_tx.clone(),
             handle: handle.clone(),
+            history,
             link: LinkManager::new(event_tx.clone(), handle.clone()),
             tiles: TileClient::new(event_tx.clone(), handle.clone()),
             #[cfg(feature = "video")]
@@ -140,6 +155,7 @@ struct EffectRunner {
     generation: Arc<AtomicU64>,
     events: mpsc::Sender<Event>,
     handle: Handle,
+    history: Option<Arc<VideoHistory>>,
     link: LinkManager,
     tiles: TileClient,
     #[cfg(feature = "video")]
@@ -214,6 +230,13 @@ impl EffectRunner {
                 Effect::Video(request) => {
                     let channel = request.operation.channel;
                     let source = request.operation.source;
+
+                    if let Some(history) = &self.history {
+                        let entries = history.record(channel, &source.url);
+                        let _ = self
+                            .events
+                            .try_send(Event::VideoHistory { channel, entries });
+                    }
 
                     #[cfg(feature = "video")]
                     {

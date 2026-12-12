@@ -41,6 +41,11 @@ pub enum Event {
         channel: VideoChannel,
         error: String,
     },
+    /// Recent stream URLs for one camera.
+    VideoHistory {
+        channel: VideoChannel,
+        entries: Vec<String>,
+    },
     /// Vehicle heartbeat information.
     Heartbeat(VehicleInfo),
     /// Latest state for one battery, or `None` when the battery is missing.
@@ -112,10 +117,8 @@ pub enum UiEvent {
 
     RightSelectTop(RightView),
     RightSelectBottom(RightView),
-    RightToggleSplit,
 
     MainSelect(MainPane),
-    MainToggleSplit,
     VideoSelectChannel(VideoChannel),
     VideoSourceChanged { channel: VideoChannel, url: String },
     VideoStart(VideoChannel),

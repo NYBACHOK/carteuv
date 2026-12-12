@@ -17,8 +17,8 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - Esri World Imagery satellite tiles
 - Vehicle trail from `GLOBAL_POSITION_INT`, plus separate GPS1 (`GPS_RAW_INT`) and GPS2 (`GPS2_RAW`) trails.
 - Mission display: mission items are fetched with `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT` and drawn as numbered waypoints with an optional line between them.
-- GStreamer video below the map. The **VID** tab opens the video view on request; **SPLIT** shows the map on top and video below (horizontal divider), while **ONE** shows the selected tab full-height.
-- Two camera tabs (`CAM1`, `CAM2`), each with its own editable RTSP or UDP/RTP source, H.264/H.265 selector, and **Start/Restart/Stop** buttons. Both default to local RTSP, and no pipeline starts until you press Start. If both cameras are running they are stacked vertically inside the video pane.
+- GStreamer video below the map. Tapping **VID** from a single map view opens the map-above-video split; tapping it again collapses to video-only. Tapping the active **VID/MAP** tab closes the main view and shows the CarteUV branding screen.
+- Two camera tabs (`CAM1`, `CAM2`), each with its own editable RTSP or UDP/RTP source, H.264/H.265 selector, **Start/Restart/Stop** buttons, and five recent stream URLs. Both default to local RTSP, and no pipeline starts until you press Start. If both cameras are running they are stacked vertically inside the video pane.
 - Per-layer visibility toggles, follow mode, fit-to-data, pan, zoom and map-source switch. Waypoints and the mission path can be hidden independently, as can each trail.
 - QGC-style MAVLink inspector:
   - every received message type, count, ID and latest fields;
@@ -33,7 +33,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 - Clear-all-trails button under the vehicle/GPS layer toggles.
 - MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
-- VSCode-like left and right activity bars. The right bar controls two independently selectable panes (inspector, messages, parameters) and can split or collapse them.
+- VSCode-like left and right activity bars. Tapping a tab in the hidden secondary pane opens split mode; tapping the active tab of a pane collapses it. Both panes and the main view can be closed, leaving only the CarteUV name, logo and version.
 - Persistent map-tile cache backed by sled. Tiles are keyed by source, zoom, X and Y, so a source/zoom zone can be scanned with a key prefix. The cache lives under the platform cache directory (`~/.cache/carteuv/tiles` on Linux) and can be redirected with `CARTEUV_TILE_CACHE=/path/to/cache`.
 
 ## Workspace layout
@@ -60,7 +60,7 @@ Run the local MAVLink simulator in another terminal:
 cargo run -p carteuv-common --example sim
 ```
 
-The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text, parameters and a short mission on `udpout:127.0.0.1:14550`. It also responds to arm/disarm, flight-mode commands and mission requests. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local UDP port, for example `CARTEUV_SIM_PORT=14600 cargo run -p carteuv-common --example sim`.
+The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text, parameters and a short mission on `udpout:127.0.0.1:14550`. It also starts two local video test streams on UDP ports `5600` (H.264) and `5601` (H.265), and responds to arm/disarm, flight-mode commands and mission requests. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local MAVLink port, `CARTEUV_SIM_VIDEO_PORT` to move the video streams, or `CARTEUV_SIM_VIDEO=0` to skip them.
 
 For an explicit connection without port scanning, set:
 
@@ -72,9 +72,10 @@ CARTEUV_CONNECTION=udpin:0.0.0.0:14600 cargo run
 
 ### Video
 
-The left video view is driven by GStreamer. Open it with the **VID** tab or use
-**SPLIT** to display the map on top and video below, separated by a horizontal
-divider. Each camera tab has an editable source field:
+The left video view is driven by GStreamer. Tapping **VID** from the map opens
+split mode with the map on top and video below; tapping **VID** again collapses
+to video-only. The source editor has two camera tabs, each with an editable
+source field:
 
 - `rtsp://127.0.0.1:8554/cam1` (CAM1 default)
 - `rtsp://127.0.0.1:8554/cam2` (CAM2 default)
@@ -84,7 +85,9 @@ Use the **H264/H265** button to choose the UDP payload codec (default H.264).
 Press **Start** to open that camera, **Restart** to apply a changed source, and
 **Stop** to close it. No GStreamer pipeline is opened at startup or merely by
 selecting a tab. If both cameras are running, their previews are stacked
-vertically in the video pane. RTSP sources are auto-detected by GStreamer
+vertically in the video pane. The five most recent URLs per camera are stored in
+sled under `CARTEUV_VIDEO_HISTORY` (default `~/.cache/carteuv/video-history`) and
+shown as recent-stream buttons. RTSP sources are auto-detected by GStreamer
 `decodebin`; the codec button only affects UDP.
 
 The GStreamer runtime must provide `rtspsrc`, `rtp*pay/depay`, `decodebin`,
@@ -132,9 +135,9 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - **Vehicle / GPS1 / GPS2** show or hide each trail.
 - **Waypoints / Mission path** show or hide mission waypoints and the line between them independently.
 - Parameter group headers fold and expand their parameter list.
-- The left **VID / MAP** tabs select the full-height main view; **SPLIT/ONE** toggles the horizontal map-above-video split.
-- **CAM1 / CAM2** select a camera tab; edit its URL, choose H.264/H.265 and press **Start** (or **Restart** / **Stop**). Running cameras are stacked vertically.
-- The right activity bar selects the top and bottom pane views; the bottom **SPLIT/ONE** button toggles the two-pane layout.
+- Tapping **VID / MAP** opens split mode or collapses to the tapped view; tapping the active tab closes the main view. Closing everything shows the CarteUV branding screen.
+- **CAM1 / CAM2** select a camera tab; edit its URL, choose H.264/H.265 and press **Start** (or **Restart** / **Stop**). Running cameras are stacked vertically. Recent-stream buttons recall the last five URLs.
+- The right activity bar selects the top and bottom pane views; tapping a secondary tab opens split mode, and tapping an active tab closes that pane.
 
 ## Notes and limitations
 
@@ -145,7 +148,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
 - The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Sled is an older beta storage engine, which is acceptable here because the cache can be discarded and rebuilt at any time.
 - Mission editing/upload, command execution, joystick control and log recording are intentionally out of scope for this step. Missions are downloaded and displayed read-only.
-- Video display is read-only. There is no audio, recording or bundled GStreamer runtime. Sources default to local RTSP and can be changed in each camera tab.
+- Video display is read-only. There is no audio, recording or bundled GStreamer runtime. Sources default to local RTSP and can be changed in each camera tab. Recent source URLs are stored in a disposable sled database.
 
 ## License
 

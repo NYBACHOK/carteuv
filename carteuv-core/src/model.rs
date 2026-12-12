@@ -753,6 +753,7 @@ pub enum RightView {
     Inspector,
     Messages,
     Params,
+    Closed,
 }
 
 impl RightView {
@@ -762,6 +763,7 @@ impl RightView {
             Self::Inspector => "Inspector",
             Self::Messages => "Messages",
             Self::Params => "Parameters",
+            Self::Closed => "Closed",
         }
     }
 }
@@ -975,6 +977,7 @@ pub struct VideoModel {
     pub errors: [Option<String>; VideoChannel::ALL.len()],
     pub sources: [VideoSourceConfig; VideoChannel::ALL.len()],
     pub running: [bool; VideoChannel::ALL.len()],
+    pub history: [Vec<String>; VideoChannel::ALL.len()],
 }
 
 impl Default for VideoModel {
@@ -986,6 +989,7 @@ impl Default for VideoModel {
                 default_video_source(VideoChannel::from_index(index))
             }),
             running: std::array::from_fn(|_| false),
+            history: std::array::from_fn(|_| Vec::new()),
         }
     }
 }
@@ -1003,6 +1007,7 @@ pub enum MainPane {
     #[default]
     Map,
     Video,
+    Closed,
 }
 
 impl MainPane {
@@ -1011,6 +1016,7 @@ impl MainPane {
         match self {
             Self::Map => "MAP",
             Self::Video => "VID",
+            Self::Closed => "CLOSED",
         }
     }
 }
@@ -1042,6 +1048,7 @@ pub struct VideoPaneView {
     pub source_url: String,
     pub codec: VideoCodec,
     pub running: bool,
+    pub history: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
