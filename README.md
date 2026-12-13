@@ -2,7 +2,7 @@
 
 A small MAVLink ground-control station built around [Crux](https://github.com/redbadger/crux) and a native [Dioxus](https://dioxuslabs.com/) UI.
 
-The goal is a QGroundControl-like tool with a deliberately small feature set: connect to a UDP MAVLink stream, show the vehicle on a map, inspect incoming messages, read `STATUSTEXT` messages and load parameters.
+The goal is a QGroundControl-like tool with a deliberately small feature set: connect to a UDP MAVLink stream, show the vehicle on a map, inspect incoming messages, read `STATUSTEXT` messages and load and edit parameters.
 
 ## Project status
 
@@ -26,7 +26,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
   - filter, pause and clear;
   - select a message type to inspect its latest decoded values.
 - `STATUSTEXT` pane with severity and timestamp.
-- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. Parameters are grouped by their first name segment (for example `BATT_CAPACITY`, `BATT_AMP_PERVLT` and `BATT4_MONITOR` all appear under `BATT`). Groups with 10 or more parameters start collapsed and can be expanded or folded from the group header. The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
+- Parameter pane with `PARAM_REQUEST_LIST`, filtering and live values. Parameters can be edited; each write sends `PARAM_SET` and is marked confirmed only after the vehicle reports the requested value, with a pending indicator and a timeout failure state. Parameters are grouped by their first name segment (for example `BATT_CAPACITY`, `BATT_AMP_PERVLT` and `BATT4_MONITOR` all appear under `BATT`). Groups with 10 or more parameters start collapsed and can be expanded or folded from the group header. The list is requested automatically when the first vehicle heartbeat identifies the target system/component.
 - Arm/disarm toggle next to the connection status. It only appears when a vehicle heartbeat is present and sends `MAV_CMD_COMPONENT_ARM_DISARM`.
 - Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode. The selector is limited to ArduPilot vehicles because custom mode ids differ between autopilots.
 - Compact battery status in the top bar for each active battery (voltage and remaining percentage). Batteries with no valid cell data are ignored.

@@ -874,6 +874,42 @@ textarea {
   color: #e2e8f0;
   font-family: monospace;
 }
+.param-row.failed {
+  background: #2a1114;
+}
+.param-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.param-value-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.param-input {
+  width: 82px;
+  padding: 2px 4px;
+  font-family: monospace;
+  font-size: 10px;
+  text-align: right;
+}
+.param-state {
+  width: 10px;
+  text-align: center;
+  font-weight: 700;
+}
+.param-state.pending {
+  color: #f59e0b;
+}
+.param-state.confirmed {
+  color: #22c55e;
+}
+.param-state.failed {
+  color: #f87171;
+}
 .text-row {
   padding: 5px 8px;
   border-bottom: 1px solid #111827;

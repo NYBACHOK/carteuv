@@ -470,7 +470,7 @@ pub struct StatusText {
     pub received_at: Instant,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ParamValue {
     pub name: String,
     /// Display group derived from the first name segment (`BATT4_MONITOR` -> `BATT`).
@@ -479,6 +479,26 @@ pub struct ParamValue {
     pub value_type: String,
     pub index: u16,
     pub count: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamWriteState {
+    Pending,
+    Confirmed,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ParamWrite {
+    pub request_id: u64,
+    pub requested_value: f32,
+    pub state: ParamWriteState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParamWriteView {
+    pub requested_value: f32,
+    pub state: ParamWriteState,
 }
 
 #[derive(Debug, Clone)]
@@ -809,6 +829,8 @@ pub struct Model {
     pub param_count: usize,
     pub param_filter: String,
     pub param_group_folds: BTreeMap<String, bool>,
+    pub param_writes: BTreeMap<String, ParamWrite>,
+    pub next_param_request_id: u64,
     pub right: RightPanelModel,
     pub stats: Stats,
     pub scan_results: Vec<ScanPort>,
@@ -1125,6 +1147,7 @@ pub struct ViewModel {
     pub param_groups: Arc<Vec<ParamGroupView>>,
     pub param_count: usize,
     pub param_filter: String,
+    pub param_writes: BTreeMap<String, ParamWriteView>,
     pub right: RightPanelModel,
     pub stats: Stats,
     pub scan_results: Vec<ScanPort>,

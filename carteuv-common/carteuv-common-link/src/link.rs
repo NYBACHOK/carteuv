@@ -28,7 +28,7 @@ use mavlink::{
     dialects::ardupilotmega::{
         BATTERY_STATUS_DATA, COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
         GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
-        MavModeFlag, MavState, MavType,
+        MavModeFlag, MavParamType, MavState, MavType, PARAM_SET_DATA,
     },
 };
 use tokio::{
@@ -415,6 +415,31 @@ impl LinkManager {
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, "failed to request MAVLink parameters");
+        }
+    }
+
+    pub async fn set_param(&self, name: &str, value: f32, value_type: &str) {
+        let connection = {
+            let active = self.active.lock().await;
+            active.as_ref().map(|active| Arc::clone(&active.connection))
+        };
+        let Some(connection) = connection else {
+            return;
+        };
+
+        let message = MavMessage::PARAM_SET(PARAM_SET_DATA {
+            target_system: self.system_id.load(Ordering::Relaxed),
+            target_component: self.component_id.load(Ordering::Relaxed),
+            param_id: name.into(),
+            param_value: value,
+            param_type: param_type(value_type),
+        });
+        let header = gcs_header(&self.sequence);
+
+        tracing::debug!(name, value, "setting MAVLink parameter");
+
+        if let Err(error) = connection.send(&header, &message).await {
+            tracing::warn!(error = ?error, name, "failed to set MAVLink parameter");
         }
     }
 
@@ -1098,6 +1123,21 @@ fn battery_info(data: &BATTERY_STATUS_DATA) -> Option<BatteryInfo> {
             .filter(|percent| *percent <= 100),
         cell_count: cells.len(),
     })
+}
+
+fn param_type(value_type: &str) -> MavParamType {
+    match value_type {
+        "UINT8" => MavParamType::MAV_PARAM_TYPE_UINT8,
+        "INT8" => MavParamType::MAV_PARAM_TYPE_INT8,
+        "UINT16" => MavParamType::MAV_PARAM_TYPE_UINT16,
+        "INT16" => MavParamType::MAV_PARAM_TYPE_INT16,
+        "UINT32" => MavParamType::MAV_PARAM_TYPE_UINT32,
+        "INT32" => MavParamType::MAV_PARAM_TYPE_INT32,
+        "UINT64" => MavParamType::MAV_PARAM_TYPE_UINT64,
+        "INT64" => MavParamType::MAV_PARAM_TYPE_INT64,
+        "REAL64" => MavParamType::MAV_PARAM_TYPE_REAL64,
+        _ => MavParamType::MAV_PARAM_TYPE_REAL32,
+    }
 }
 
 #[must_use]

@@ -35,6 +35,18 @@ impl Operation for RequestParamsOperation {
 }
 
 #[derive(Debug, Clone)]
+pub struct SetParamOperation {
+    pub name: String,
+    pub value: f32,
+    pub value_type: String,
+    pub request_id: u64,
+}
+
+impl Operation for SetParamOperation {
+    type Output = ();
+}
+
+#[derive(Debug, Clone)]
 pub struct ArmDisarmOperation {
     pub arm: bool,
 }
@@ -98,6 +110,9 @@ impl Operation for VideoStopOperation {
 /// * `Scan` reports through [`Event::ScanFinished`](crate::Event::ScanFinished).
 /// * `Connect` / `Disconnect` report through [`LinkEvent`](crate::LinkEvent).
 /// * `FetchTiles` reports through [`Event::TilesLoaded`](crate::Event::TilesLoaded).
+/// * `SetParam` reports through [`Event::Param`](crate::Event::Param) on
+///   confirmation, or [`Event::ParamWriteTimeout`](crate::Event::ParamWriteTimeout)
+///   when no matching value arrives.
 /// * `Render`, `RequestParams`, `SetForwarding`, `ArmDisarm` and `SetMode` are
 ///   best-effort actions.
 #[crux_core::macros::effect]
@@ -107,6 +122,7 @@ pub enum Effect {
     Connect(ConnectOperation),
     Disconnect(DisconnectOperation),
     RequestParams(RequestParamsOperation),
+    SetParam(SetParamOperation),
     SetForwarding(SetForwardingOperation),
     FetchTiles(FetchTilesOperation),
     Video(VideoOperation),

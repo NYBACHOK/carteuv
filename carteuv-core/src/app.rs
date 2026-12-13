@@ -8,7 +8,7 @@ use crate::{
     effects::{
         ArmDisarmOperation, ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation,
         RequestParamsOperation, ScanPortsOperation, SetForwardingOperation, SetModeOperation,
-        VideoOperation, VideoStopOperation,
+        SetParamOperation, VideoOperation, VideoStopOperation,
     },
     events::{Event, LinkEvent, UiEvent},
     geo::{
@@ -16,8 +16,8 @@ use crate::{
     },
     model::{
         GeoPoint, GpsSample, InspectorView, LinkPhase, MainPane, MapSource, MessageInfo, Model,
-        RightPanelModel, RightView, Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel,
-        flight_modes_for,
+        ParamWrite, ParamWriteState, ParamWriteView, RightPanelModel, RightView, Stats,
+        VideoChannel, VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
     },
 };
 
@@ -257,6 +257,32 @@ impl crux_core::App for CarteuvApp {
                     model.param_filter = value;
                     model.refresh_param_groups();
                 }
+                UiEvent::SetParam { name, value } => {
+                    if value.is_finite()
+                        && let Some(param) = model.params.get(&name)
+                    {
+                        let request_id = model.next_param_request_id;
+                        model.next_param_request_id = model.next_param_request_id.wrapping_add(1);
+                        model.param_writes.insert(
+                            name.clone(),
+                            ParamWrite {
+                                request_id,
+                                requested_value: value,
+                                state: ParamWriteState::Pending,
+                            },
+                        );
+
+                        let command: Command<Effect, Event> =
+                            Command::notify_shell(SetParamOperation {
+                                name,
+                                value,
+                                value_type: param.value_type.clone(),
+                                request_id,
+                            })
+                            .into();
+                        commands.push(command);
+                    }
+                }
                 UiEvent::ToggleParamGroup(name) => {
                     if let Some(group) = model.param_groups.iter().find(|group| group.name == name)
                     {
@@ -375,6 +401,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.mode_menu_open = false;
                     model.batteries.clear();
                     model.map.mission.clear();
+                    model.param_writes.clear();
                     model.connection.detail = format!("Connecting to {url}…");
                 }
                 LinkEvent::Connected {
@@ -400,6 +427,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.mode_menu_open = false;
                     model.batteries.clear();
                     model.map.mission.clear();
+                    model.param_writes.clear();
                     model.stats = Stats::default();
                 }
                 LinkEvent::Error(error) => {
@@ -410,6 +438,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.mode_menu_open = false;
                     model.batteries.clear();
                     model.map.mission.clear();
+                    model.param_writes.clear();
                     model.stats = Stats::default();
                 }
             },
@@ -476,6 +505,13 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::Param(param) => {
+                if let Some(write) = model.param_writes.get_mut(&param.name)
+                    && write.state == ParamWriteState::Pending
+                    && param_values_match(param.value, write.requested_value)
+                {
+                    write.state = ParamWriteState::Confirmed;
+                }
+
                 let changed = model.params.get(&param.name).is_none_or(|existing| {
                     existing.value.to_bits() != param.value.to_bits()
                         || existing.index != param.index
@@ -484,6 +520,14 @@ impl crux_core::App for CarteuvApp {
 
                 if changed {
                     model.refresh_param_groups();
+                }
+            }
+            Event::ParamWriteTimeout { name, request_id } => {
+                if let Some(write) = model.param_writes.get_mut(&name)
+                    && write.request_id == request_id
+                    && write.state == ParamWriteState::Pending
+                {
+                    write.state = ParamWriteState::Failed;
                 }
             }
             Event::MissionItem(item) => {
@@ -526,6 +570,7 @@ impl crux_core::App for CarteuvApp {
                     model.connection.params_requested = false;
                     model.map.mission.clear();
                     model.params.clear();
+                    model.param_writes.clear();
                     model.refresh_param_groups();
                 }
 
@@ -647,6 +692,19 @@ impl crux_core::App for CarteuvApp {
             param_groups: Arc::clone(&model.param_groups),
             param_count: model.param_count,
             param_filter: model.param_filter.clone(),
+            param_writes: model
+                .param_writes
+                .iter()
+                .map(|(name, write)| {
+                    (
+                        name.clone(),
+                        ParamWriteView {
+                            requested_value: write.requested_value,
+                            state: write.state,
+                        },
+                    )
+                })
+                .collect(),
             right: model.right.clone(),
             stats: model.stats,
             scan_results: model.scan_results.clone(),
@@ -737,6 +795,11 @@ fn gps_has_fix(sample: &GpsSample) -> bool {
     sample.fix_type >= 2
         && sample.point.is_valid()
         && (sample.point.lat != 0.0 || sample.point.lon != 0.0)
+}
+
+fn param_values_match(actual: f32, requested: f32) -> bool {
+    let scale = actual.abs().max(requested.abs()).max(1.0);
+    (actual - requested).abs() <= 1e-6 * scale
 }
 
 fn set_current(

@@ -18,7 +18,7 @@
 use std::{
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
     },
     time::Duration,
@@ -53,6 +53,25 @@ const MISSION: [(f64, f64, f32); 5] = [
     (HOME_LAT - 0.000_6, HOME_LON - 0.000_8, 55.0),
 ];
 
+const SIM_PARAMS: [(&str, f32); 16] = [
+    ("SYSID_THISMAV", 1.0),
+    ("WPNAV_SPEED", 500.0),
+    ("RTL_ALT", 1500.0),
+    ("BATT_CAPACITY", 5200.0),
+    ("BATT_AMP_PERVLT", 18.0),
+    ("BATT4_MONITOR", 1.0),
+    ("INS_ACCOFFS_X", 0.1),
+    ("INS_ACCOFFS_Y", -0.2),
+    ("INS_ACCOFFS_Z", 0.3),
+    ("INS_ACCSCAL_X", 1.0),
+    ("INS_ACCSCAL_Y", 1.0),
+    ("INS_ACCSCAL_Z", 1.0),
+    ("INS_GYROFFS_X", 0.01),
+    ("INS_GYROFFS_Y", -0.01),
+    ("INS_GYROFFS_Z", 0.02),
+    ("INS_USE", 1.0),
+];
+
 #[allow(clippy::too_many_lines)]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -78,9 +97,11 @@ async fn main() -> anyhow::Result<()> {
     let connection = Arc::new(mavlink::connect_async::<MavMessage>(&url).await?);
     let armed = Arc::new(AtomicBool::new(true));
     let custom_mode = Arc::new(AtomicU32::new(3));
+    let param_values = Arc::new(Mutex::new(SIM_PARAMS.map(|(_, value)| value)));
     let receive_connection = Arc::clone(&connection);
     let receive_armed = Arc::clone(&armed);
     let receive_mode = Arc::clone(&custom_mode);
+    let receive_params = Arc::clone(&param_values);
 
     tokio::spawn(async move {
         loop {
@@ -97,6 +118,28 @@ async fn main() -> anyhow::Result<()> {
                     }
                     _ => {}
                 },
+                Ok((_header, MavMessage::PARAM_SET(data))) => {
+                    let name = char_array_string(&data.param_id);
+
+                    let Some(index) = SIM_PARAMS.iter().position(|(param, _)| *param == name)
+                    else {
+                        continue;
+                    };
+
+                    match receive_params.lock() {
+                        Ok(mut values) => values[index] = data.param_value,
+                        Err(poisoned) => poisoned.into_inner()[index] = data.param_value,
+                    }
+
+                    let message = MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
+                        param_id: data.param_id,
+                        param_value: data.param_value,
+                        param_type: data.param_type,
+                        param_count: SIM_PARAMS.len() as u16,
+                        param_index: index as u16,
+                    });
+                    send_sim_message(&receive_connection, &message).await;
+                }
                 Ok((header, MavMessage::MISSION_REQUEST_LIST(_))) => {
                     let Some(target_system) = target_system(header) else {
                         continue;
@@ -297,36 +340,21 @@ async fn main() -> anyhow::Result<()> {
         }
 
         if sequence.is_multiple_of(10) {
-            for (index, (name, value)) in [
-                ("SYSID_THISMAV", 1.0),
-                ("WPNAV_SPEED", 500.0),
-                ("RTL_ALT", 1500.0),
-                ("BATT_CAPACITY", 5200.0),
-                ("BATT_AMP_PERVLT", 18.0),
-                ("BATT4_MONITOR", 1.0),
-                ("INS_ACCOFFS_X", 0.1),
-                ("INS_ACCOFFS_Y", -0.2),
-                ("INS_ACCOFFS_Z", 0.3),
-                ("INS_ACCSCAL_X", 1.0),
-                ("INS_ACCSCAL_Y", 1.0),
-                ("INS_ACCSCAL_Z", 1.0),
-                ("INS_GYROFFS_X", 0.01),
-                ("INS_GYROFFS_Y", -0.01),
-                ("INS_GYROFFS_Z", 0.02),
-                ("INS_USE", 1.0),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            let values = match param_values.lock() {
+                Ok(values) => *values,
+                Err(poisoned) => *poisoned.into_inner(),
+            };
+
+            for (index, (name, _)) in SIM_PARAMS.iter().enumerate() {
                 connection
                     .send(
                         &header,
                         &MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
                             param_id: char_array(name),
-                            param_value: value,
+                            param_value: values[index],
                             param_type:
                                 mavlink::dialects::ardupilotmega::MavParamType::MAV_PARAM_TYPE_REAL32,
-                            param_count: 16,
+                            param_count: SIM_PARAMS.len() as u16,
                             param_index: index as u16,
                         }),
                     )
@@ -516,4 +544,11 @@ fn char_array<const N: usize>(text: &str) -> CharArray<N> {
 
     bytes[..bytes_to_copy].copy_from_slice(&text.as_bytes()[..bytes_to_copy]);
     CharArray::new(bytes)
+}
+
+fn char_array_string<const N: usize>(value: &CharArray<N>) -> String {
+    let mut text = String::from_utf8_lossy(value.as_slice()).into_owned();
+    let trimmed_len = text.trim_end_matches('\0').trim_end().len();
+    text.truncate(trimmed_len);
+    text
 }

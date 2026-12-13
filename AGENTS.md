@@ -197,6 +197,10 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
 - Parameters are grouped by the first segment before `_`, stripping trailing
   digits (`BATT4_MONITOR` -> `BATT`). Groups with 10 or more parameters start
   collapsed; the fold state is kept in core UI state.
+- Parameter writes send `PARAM_SET` with the original parameter type. The UI is
+  not updated optimistically: a write stays pending until a matching
+  `PARAM_VALUE` arrives, and becomes failed if no matching value arrives within
+  three seconds.
 - Mission items are downloaded after the first autopilot heartbeat with
   `MISSION_REQUEST_LIST` / `MISSION_REQUEST_INT`, kept sorted by sequence and
   drawn as numbered waypoints plus a separate line layer. Mission editing is

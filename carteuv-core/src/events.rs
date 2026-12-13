@@ -30,6 +30,8 @@ pub enum Event {
     StatusText(StatusText),
     /// A parameter value.
     Param(ParamValue),
+    /// The vehicle did not confirm a parameter write in time.
+    ParamWriteTimeout { name: String, request_id: u64 },
     /// One mission item received from the vehicle.
     MissionItem(MissionItem),
     /// The mission download restarted; discard any previously shown items.
@@ -113,6 +115,7 @@ pub enum UiEvent {
 
     RequestParams,
     ParamFilterChanged(String),
+    SetParam { name: String, value: f32 },
     ToggleParamGroup(String),
 
     RightSelectTop(RightView),

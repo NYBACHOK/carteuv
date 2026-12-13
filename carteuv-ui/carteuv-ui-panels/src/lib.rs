@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use carteuv_common_shell::Shell;
-use carteuv_core::{Event, LinkPhase, RightView, UiEvent, ViewModel};
+use carteuv_core::{
+    Event, LinkPhase, ParamValue, ParamWriteState, ParamWriteView, RightView, UiEvent, ViewModel,
+};
 use dioxus::prelude::*;
 
 use carteuv_ui_common::{format_value, severity_class};
@@ -297,16 +299,90 @@ fn params_body(vm: &ViewModel, shell: &Shell) -> Element {
                 }
                 if !group.collapsed {
                     for param in group.params.iter() {
-                        div { class: "list-row", key: "{param.name}",
-                            span { "{param.name}" }
-                            span {
-                                span { class: "value", "{format_value(param.value)}" }
-                                span { class: "muted", "  {param.value_type}" }
-                            }
+                        ParamRow {
+                            key: "{param.name}",
+                            param: param.clone(),
+                            write: vm.param_writes.get(&param.name).copied(),
                         }
                     }
                 }
             }
         }
+    }
+}
+
+#[component]
+fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
+    let shell = use_context::<Shell>();
+    let state = write.map(|write| write.state);
+    let pending = state == Some(ParamWriteState::Pending);
+    let mut draft = use_signal(|| format_value(param.value));
+
+    use_effect(use_reactive(
+        (&param.value, &state),
+        move |(value, state)| {
+            if state != Some(ParamWriteState::Pending) {
+                draft.set(format_value(value));
+            }
+        },
+    ));
+
+    let row_class = if state == Some(ParamWriteState::Failed) {
+        "list-row param-row failed"
+    } else {
+        "list-row param-row"
+    };
+
+    rsx! {
+        div { class: row_class,
+            span { class: "param-name", "{param.name}" }
+            span { class: "param-value-edit",
+                input {
+                    class: "input param-input",
+                    r#type: "text",
+                    value: "{draft}",
+                    spellcheck: "false",
+                    readonly: pending,
+                    oninput: move |event| draft.set(event.value()),
+                    onkeydown: {
+                        let shell = shell.clone();
+                        let name = param.name.clone();
+                        move |event| {
+                            if !pending && event.key() == Key::Named(NamedKey::Enter) {
+                                dispatch_param(&shell, &name, &draft());
+                            }
+                        }
+                    },
+                    onblur: {
+                        let shell = shell.clone();
+                        let name = param.name.clone();
+                        move |_| {
+                            if !pending {
+                                dispatch_param(&shell, &name, &draft());
+                            }
+                        }
+                    },
+                }
+                if pending {
+                    span { class: "param-state pending", title: "Waiting for vehicle confirmation", "…" }
+                } else if state == Some(ParamWriteState::Confirmed) {
+                    span { class: "param-state confirmed", title: "Vehicle confirmed the new value", "✓" }
+                } else if state == Some(ParamWriteState::Failed) {
+                    span { class: "param-state failed", title: "Vehicle did not report the new value", "✕" }
+                }
+                span { class: "muted", "{param.value_type}" }
+            }
+        }
+    }
+}
+
+fn dispatch_param(shell: &Shell, name: &str, raw: &str) {
+    if let Ok(value) = raw.trim().parse::<f32>()
+        && value.is_finite()
+    {
+        shell.dispatch(Event::Ui(UiEvent::SetParam {
+            name: name.to_owned(),
+            value,
+        }));
     }
 }

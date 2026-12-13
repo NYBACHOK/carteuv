@@ -27,6 +27,7 @@ use carteuv_common_tiles::TileClient;
 use carteuv_common_video::VideoClient;
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
+const PARAM_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[derive(Clone)]
 pub struct Shell {
@@ -223,6 +224,24 @@ impl EffectRunner {
                     let runner = self.clone();
                     self.handle.spawn(async move {
                         runner.link.request_params().await;
+                    });
+                }
+                Effect::SetParam(request) => {
+                    let runner = self.clone();
+                    let events = self.events.clone();
+                    let operation = request.operation;
+                    self.handle.spawn(async move {
+                        runner
+                            .link
+                            .set_param(&operation.name, operation.value, &operation.value_type)
+                            .await;
+                        tokio::time::sleep(PARAM_CONFIRM_TIMEOUT).await;
+                        let _ = events
+                            .send(Event::ParamWriteTimeout {
+                                name: operation.name,
+                                request_id: operation.request_id,
+                            })
+                            .await;
                     });
                 }
                 Effect::ArmDisarm(request) => {
