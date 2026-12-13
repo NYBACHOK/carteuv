@@ -30,7 +30,12 @@ pub fn run() {
 
     #[cfg(all(feature = "webview", not(feature = "native")))]
     {
-        dioxus::launch(Carteuv);
+        // The default Dioxus desktop menu (File/Edit/Window) is a native OS
+        // toolbar rather than part of the app; hide it in the webview build.
+        let config = dioxus::desktop::Config::new().with_menu(None);
+        dioxus::LaunchBuilder::new()
+            .with_cfg(config)
+            .launch(Carteuv);
     }
 
     #[cfg(not(any(feature = "native", feature = "webview")))]

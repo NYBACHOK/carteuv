@@ -126,6 +126,16 @@ when a `v*` tag is pushed or the workflow is started manually. Packaged
 Windows/macOS builds still require a GStreamer runtime to be installed;
 GStreamer is not bundled into the installers.
 
+On Windows, build either renderer with:
+
+```powershell
+./scripts/package-windows.ps1 -Variant native
+./scripts/package-windows.ps1 -Variant webview
+```
+
+Installers are written to `dist/native/` or `dist/webview/`. The webview
+variant hides the OS window menu bar.
+
 ### Webview variant
 
 The UI is renderer-agnostic. To build the desktop webview variant instead of Dioxus Native:

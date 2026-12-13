@@ -17,6 +17,8 @@ real-world use.
 
 - Keep all I/O and runtime work out of `carteuv-core`. The core is a pure Crux
   application: model, events, effects, projection and view models.
+- If a request is ambiguous, ask a clarifying question instead of guessing what
+  the user meant.
 - `carteuv-common-*` crates contain the Rust shell for Crux. Link, scan, tile,
   storage, video and runtime work stay in their respective crates.
 - `carteuv-ui-*` crates render the UI. `carteuv-ui` is only the application root
@@ -74,6 +76,7 @@ feature.
 | `carteuv-ui/assets/style.css` | application stylesheet (`include_str!` from `style.rs`) |
 | `carteuv-ui/assets/icon.svg` | brand icon, also mirrored by the generated native window icon |
 | `scripts/package-linux.sh` | local `.deb` / `.rpm` packaging |
+| `scripts/package-windows.ps1` | native/webview Windows installer build |
 | `carteuv-ui/Cargo.toml` | cargo-packager metadata for macOS DMG and Windows NSIS |
 
 ## Build and verify
@@ -140,8 +143,8 @@ window attributes API may change.
 The default feature is `native`. The `webview` feature compiles the same
 components with `dioxus/desktop`; enabling both is a compile error, so select
 it with `--no-default-features --features webview`. Keep renderer-specific code
-behind `#[cfg]` and keep `carteuv-ui/src/viewport.rs` as the only window-size
-abstraction.
+behind `#[cfg]` and keep `carteuv-ui/carteuv-ui-map/src/viewport.rs` as the only
+window-size abstraction. The webview variant hides the OS window menu bar.
 
 The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
 

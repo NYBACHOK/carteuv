@@ -131,7 +131,7 @@ jobs:
         run: cargo build --locked --release -p carteuv-ui --bin carteuv
       - name: Build DMG
         # cargo-packager packages the release binary built above.
-        run: cargo packager --manifest-path carteuv-ui/Cargo.toml --release -f dmg --out-dir dist
+        run: cargo packager --manifest-path carteuv-ui/Cargo.toml --release -f dmg --out-dir "$GITHUB_WORKSPACE/dist"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: carteuv-macos-${{ matrix.os }}
@@ -139,9 +139,13 @@ jobs:
           path: dist/*.dmg
 
   windows:
-    name: Windows installer
+    name: Windows installer (${{ matrix.variant }})
     needs: checks
     if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [native, webview]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -167,14 +171,13 @@ jobs:
           "$root\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Install packager
         run: cargo install cargo-packager --version 0.11.8 --locked
-      - name: Build release binary
-        run: cargo build --locked --release -p carteuv-ui --bin carteuv
       - name: Build NSIS installer
         # The GStreamer runtime is an external prerequisite on Windows; it is
         # not bundled into the installer.
-        run: cargo packager --manifest-path carteuv-ui/Cargo.toml --release -f nsis --out-dir dist
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Variant ${{ matrix.variant }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: carteuv-windows
+          name: carteuv-windows-${{ matrix.variant }}
           if-no-files-found: error
-          path: dist/*.exe
+          path: dist/${{ matrix.variant }}/*.exe
