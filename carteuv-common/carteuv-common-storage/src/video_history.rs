@@ -1,14 +1,23 @@
 //! Persistent recent video stream URLs, five per camera.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Mutex, MutexGuard},
+};
 
 use anyhow::Context;
 use carteuv_core::VideoChannel;
+use fjall::{Database, Keyspace, KeyspaceCreateOptions};
 
 const MAX_ENTRIES: usize = 5;
+const HISTORY_KEYSPACE: &str = "history";
+const HISTORY_CACHE_MEMORY_BYTES: u64 = 8 * 1024 * 1024;
 
 pub struct VideoHistory {
-    db: sled::Db,
+    entries: Keyspace,
+    /// Keeps the database (and its background workers) alive.
+    _database: Database,
+    write_lock: Mutex<()>,
 }
 
 impl VideoHistory {
@@ -19,7 +28,7 @@ impl VideoHistory {
     ///
     /// # Errors
     ///
-    /// Returns an error when no cache directory can be determined or sled
+    /// Returns an error when no cache directory can be determined or fjall
     /// cannot open the database.
     pub fn open() -> anyhow::Result<Self> {
         let path = std::env::var_os("CARTEUV_VIDEO_HISTORY")
@@ -27,11 +36,26 @@ impl VideoHistory {
             .or_else(|| dirs::cache_dir().map(|path| path.join("carteuv/video-history")))
             .context("no cache directory available for video history")?;
 
-        let db = sled::open(&path)
+        let database = Database::builder(&path)
+            .cache_size(HISTORY_CACHE_MEMORY_BYTES)
+            .open()
             .with_context(|| format!("failed to open video history at {}", path.display()))?;
+        let entries = database
+            .keyspace(HISTORY_KEYSPACE, KeyspaceCreateOptions::default)
+            .with_context(|| {
+                format!(
+                    "failed to open video history keyspace at {}",
+                    path.display()
+                )
+            })?;
+
         tracing::debug!(path = %path.display(), "video history opened");
 
-        Ok(Self { db })
+        Ok(Self {
+            entries,
+            _database: database,
+            write_lock: Mutex::new(()),
+        })
     }
 
     /// Load a camera's recent URLs.
@@ -40,7 +64,7 @@ impl VideoHistory {
     /// async task.
     #[must_use]
     pub fn load(&self, channel: VideoChannel) -> Vec<String> {
-        match self.db.get(key(channel)) {
+        match self.entries.get(key(channel)) {
             Ok(value) => value.map(|value| parse_history(&value)).unwrap_or_default(),
             Err(error) => {
                 tracing::warn!(error = ?error, "video history read failed");
@@ -51,9 +75,9 @@ impl VideoHistory {
 
     /// Add a URL to the front of a camera's history and return the new list.
     ///
-    /// The read-modify-write runs inside one sled update, so concurrent
-    /// recordings cannot overwrite each other and a read failure never
-    /// truncates the stored history.
+    /// The write lock serializes concurrent recordings so two updates cannot
+    /// overwrite each other, and a read failure never truncates the stored
+    /// history.
     pub fn record(&self, channel: VideoChannel, url: &str) -> Vec<String> {
         let url = url.trim();
 
@@ -65,22 +89,32 @@ impl VideoHistory {
             return self.load(channel);
         }
 
-        let result = self.db.update_and_fetch(key(channel), |old| {
-            let mut entries = old.map(parse_history).unwrap_or_default();
-            entries.retain(|entry| entry != url);
-            entries.insert(0, url.to_owned());
-            entries.truncate(MAX_ENTRIES);
-            Some(entries.join("\n").into_bytes())
-        });
-
-        match result {
+        let _guard = self.lock_writes();
+        let mut entries = match self.entries.get(key(channel)) {
             Ok(Some(value)) => parse_history(&value),
-            Ok(None) => self.load(channel),
+            Ok(None) => Vec::new(),
             Err(error) => {
-                tracing::warn!(error = ?error, "failed to store video history");
-                self.load(channel)
+                tracing::warn!(error = ?error, "video history read failed");
+                return Vec::new();
             }
+        };
+
+        entries.retain(|entry| entry != url);
+        entries.insert(0, url.to_owned());
+        entries.truncate(MAX_ENTRIES);
+
+        let value = entries.join("\n");
+        if let Err(error) = self.entries.insert(key(channel), value.as_bytes()) {
+            tracing::warn!(error = ?error, "failed to store video history");
         }
+
+        entries
+    }
+
+    fn lock_writes(&self) -> MutexGuard<'_, ()> {
+        self.write_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

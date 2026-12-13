@@ -10,7 +10,7 @@ publish = false
 carteuv-core.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
-sled.workspace = true
+fjall.workspace = true
 tracing.workspace = true
 
 [lints]

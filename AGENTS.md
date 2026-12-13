@@ -67,9 +67,9 @@ feature.
 | `carteuv-common/carteuv-common-link/src/params.rs` | parameter decoding, grouping and PARAM_REQUEST_LIST construction |
 | `carteuv-common/carteuv-common-scan/src/lib.rs` | UDP MAVLink port autodetection |
 | `carteuv-common/carteuv-common-tiles/src/lib.rs` | tile network fetch |
-| `carteuv-common/carteuv-common-storage/src/tile_store.rs` | persistent sled tile cache |
+| `carteuv-common/carteuv-common-storage/src/tile_store.rs` | persistent fjall tile cache |
 | `carteuv-common/carteuv-common-video/src/lib.rs` | GStreamer RTSP/UDP H.264/H.265 video feeds |
-| `carteuv-common/carteuv-common-storage/src/video_history.rs` | five recent stream URLs per camera in sled |
+| `carteuv-common/carteuv-common-storage/src/video_history.rs` | five recent stream URLs per camera in fjall |
 | `carteuv-common/carteuv-common-link/examples/sim.rs` | local MAVLink and video simulator |
 | `carteuv-ui/src/app.rs` | application root and component composition |
 | `carteuv-ui/carteuv-ui-map/src/lib.rs` | map panel, trails and mission rendering |
@@ -158,7 +158,7 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   reported by `UiEvent::MapResize`.
 - Tiles are downloaded in `carteuv-common-tiles`, not by the renderer. They are
   converted to data URLs and sent to the core as `TileData`.
-- The persistent cache uses sled. Keys are:
+- The persistent cache uses fjall. Keys are:
   `tile/{osm|sat}/{zoom:03}/{x:010}/{y:010}`.
   This allows prefix scans such as `tile/osm/016/` for a source/zoom zone.
 - Cache location: `dirs::cache_dir()/carteuv/tiles` (Linux:
@@ -166,7 +166,7 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
 - The cache stores raw image bytes; MIME is detected from magic bytes. It is
   intentionally unbounded on disk and safe to delete.
 - Do not add a SQL dependency unless tile metadata/history actually needs
-  querying. Sled is an older beta engine, but the cache is disposable.
+  querying. Fjall is a pure-Rust LSM engine; the cache is disposable.
 - OSM and Esri World Imagery are public raster services. Keep concurrency
   bounded and respect provider policies.
 
@@ -210,7 +210,7 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   (`MainPane`/`MainViewModel`). Tapping the other tab opens split mode; tapping
   the active tab collapses or closes it (`MainPane::Closed` /
   `RightView::Closed`). The shell keeps the five most recent URLs per camera in
-  sled (`CARTEUV_VIDEO_HISTORY`, default `~/.cache/carteuv/video-history`) and
+  fjall (`CARTEUV_VIDEO_HISTORY`, default `~/.cache/carteuv/video-history`) and
   reports them back as `Event::VideoHistory`. There is no audio path and no
   bundled GStreamer runtime.
 - Forwarding re-encodes decoded messages with the original header to each

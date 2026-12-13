@@ -38,7 +38,7 @@ pub struct Shell {
 impl Shell {
     /// Create the shell and start its background event loop.
     ///
-    /// This opens the tile cache and video-history sled databases, so it may
+    /// This opens the tile cache and video-history fjall databases, so it may
     /// block on disk I/O; call it before starting the UI event loop.
     ///
     /// # Panics

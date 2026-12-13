@@ -34,7 +34,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 - MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
 - VSCode-like left and right activity bars. Tapping a tab in the hidden secondary pane opens split mode; tapping the active tab of a pane collapses it. Both panes and the main view can be closed, leaving only the CarteUV name, logo and version.
-- Persistent map-tile cache backed by sled. Tiles are keyed by source, zoom, X and Y, so a source/zoom zone can be scanned with a key prefix. The cache lives under the platform cache directory (`~/.cache/carteuv/tiles` on Linux) and can be redirected with `CARTEUV_TILE_CACHE=/path/to/cache`.
+- Persistent map-tile cache backed by fjall. Tiles are keyed by source, zoom, X and Y, so a source/zoom zone can be scanned with a key prefix. The cache lives under the platform cache directory (`~/.cache/carteuv/tiles` on Linux) and can be redirected with `CARTEUV_TILE_CACHE=/path/to/cache`.
 
 ## Workspace layout
 
@@ -43,7 +43,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 | `carteuv-core` | Crux application: model, events, effects, map projection, view models. No I/O. |
 | `carteuv-common-link` | MAVLink transport, decoding, mission and parameter helpers, forwarding fan-out, simulator example. |
 | `carteuv-common-scan` | UDP MAVLink port autodetection. |
-| `carteuv-common-storage` | Persistent sled storage for map tiles and recent video sources. |
+| `carteuv-common-storage` | Persistent fjall storage for map tiles and recent video sources. |
 | `carteuv-common-tiles` | Raster tile downloads and cache lookup. |
 | `carteuv-common-video` | GStreamer RTSP/UDP H.264/H.265 capture. |
 | `carteuv-common-shell` | Tokio runtime, Crux effect runner, UI subscription and logging. |
@@ -96,7 +96,7 @@ Press **Start** to open that camera, **Restart** to apply a changed source, and
 **Stop** to close it. No GStreamer pipeline is opened at startup or merely by
 selecting a tab. If both cameras are running, their previews are stacked
 vertically in the video pane. The five most recent URLs per camera are stored in
-sled under `CARTEUV_VIDEO_HISTORY` (default `~/.cache/carteuv/video-history`) and
+fjall under `CARTEUV_VIDEO_HISTORY` (default `~/.cache/carteuv/video-history`) and
 shown as recent-stream buttons. RTSP sources are auto-detected by GStreamer
 `decodebin`; the codec button only affects UDP.
 
@@ -166,9 +166,9 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded.
 - The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
-- The tile cache uses sled rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Sled is an older beta storage engine, which is acceptable here because the cache can be discarded and rebuilt at any time.
+- The tile cache uses fjall rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Fjall is a pure-Rust LSM engine, and the cache can be discarded and rebuilt at any time. Existing sled-format cache files are no longer read and can be deleted.
 - Mission editing/upload, command execution, joystick control and log recording are intentionally out of scope for this step. Missions are downloaded and displayed read-only.
-- Video display is read-only. There is no audio, recording or bundled GStreamer runtime. Sources default to local RTSP and can be changed in each camera tab. Recent source URLs are stored in a disposable sled database.
+- Video display is read-only. There is no audio, recording or bundled GStreamer runtime. Sources default to local RTSP and can be changed in each camera tab. Recent source URLs are stored in a disposable fjall database.
 
 ## License
 
