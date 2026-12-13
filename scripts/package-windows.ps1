@@ -16,6 +16,8 @@ if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
     if ($LASTEXITCODE -ne 0) {
         throw "failed to install cargo-packager"
     }
+} elseif ((cargo packager --version) -notmatch '0\.11\.8') {
+    throw "unexpected cargo-packager version; expected 0.11.8"
 }
 
 # GStreamer is a build and runtime prerequisite on Windows. The MSVC installer
@@ -39,7 +41,7 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
     }
     $env:PATH = "$(Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 'bin');$env:PATH"
 } else {
-    Write-Warning "GSTREAMER_1_0_ROOT_MSVC_X86_64 is not set; GStreamer must be installed to build CarteUV."
+    throw "GSTREAMER_1_0_ROOT_MSVC_X86_64 is not set; install GStreamer before building CarteUV."
 }
 
 switch ($Variant) {

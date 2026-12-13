@@ -11,9 +11,9 @@ pub fn message_rate(stats: Stats) -> String {
 pub fn bitrate(stats: Stats) -> String {
     let bits = stats.bits_per_sec();
 
-    if bits >= 1_000_000.0 {
+    if bits >= 999_950.0 {
         format!("{:.1} Mbit/s", bits / 1_000_000.0)
-    } else if bits >= 1_000.0 {
+    } else if bits >= 999.5 {
         format!("{:.1} kbit/s", bits / 1_000.0)
     } else {
         format!("{bits:.0} bit/s")
@@ -84,10 +84,12 @@ pub fn bytes(value: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
 
     let value = value as f64;
-    if value >= MIB {
+    let kib = value / KIB;
+
+    if kib >= 1023.95 {
         format!("{:.1} MiB", value / MIB)
     } else if value >= KIB {
-        format!("{:.1} KiB", value / KIB)
+        format!("{kib:.1} KiB")
     } else {
         format!("{value:.0} B")
     }

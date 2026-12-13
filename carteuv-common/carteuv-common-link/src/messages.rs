@@ -43,8 +43,14 @@ pub(crate) fn start_field_worker(
                 fields: extract_fields(&job.message),
             };
 
-            if events.try_send(Event::Message(sample)).is_err() {
-                tracing::debug!("shell event queue full; dropping inspector message");
+            match events.try_send(Event::Message(sample)) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    tracing::debug!("shell event queue full; dropping inspector message");
+                }
+                // The receiver is gone; stop instead of serializing messages
+                // nobody will read.
+                Err(mpsc::error::TrySendError::Closed(_)) => break,
             }
         }
     });
@@ -166,6 +172,10 @@ fn number_text(value: &serde_json::Number) -> String {
         }
 
         let mut text = format!("{value:.4}");
+        // Do not render a small non-zero value as "0".
+        if text == "0.0000" || text == "-0.0000" {
+            return value.to_string();
+        }
         while text.ends_with('0') {
             text.pop();
         }

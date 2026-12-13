@@ -19,6 +19,10 @@ real-world use.
   application: model, events, effects, projection and view models.
 - If a request is ambiguous, ask a clarifying question instead of guessing what
   the user meant.
+- Code review workflow: on a feature branch run
+  `ocr review --from master -o Review.json -f json`. When already on `master`,
+  there is no diff base, so run `ocr scan -o Review.json -f json` instead.
+  Resolve the findings, then remove `Review.json`.
 - `carteuv-common-*` crates contain the Rust shell for Crux. Link, scan, tile,
   storage, video and runtime work stay in their respective crates.
 - `carteuv-ui-*` crates render the UI. `carteuv-ui` is only the application root

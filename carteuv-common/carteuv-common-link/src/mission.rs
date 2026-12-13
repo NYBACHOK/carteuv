@@ -3,7 +3,7 @@
 use carteuv_core::{GeoPoint, MissionItem};
 use mavlink::dialects::ardupilotmega::{
     MISSION_ACK_DATA, MISSION_COUNT_DATA, MISSION_ITEM_INT_DATA, MISSION_REQUEST_INT_DATA,
-    MISSION_REQUEST_LIST_DATA, MavFrame, MavMessage, MavMissionResult,
+    MISSION_REQUEST_LIST_DATA, MavCmd, MavFrame, MavMessage, MavMissionResult,
 };
 
 #[must_use]
@@ -63,7 +63,11 @@ pub fn item_from_int(data: &MISSION_ITEM_INT_DATA) -> Option<MissionItem> {
         return None;
     }
 
-    if data.x == 0 && data.y == 0 {
+    if data.x == 0 && data.y == 0 && !command_has_position(data.command) {
+        return None;
+    }
+
+    if !data.z.is_finite() {
         return None;
     }
 
@@ -77,4 +81,38 @@ pub fn item_from_int(data: &MISSION_ITEM_INT_DATA) -> Option<MissionItem> {
         seq: data.seq,
         point,
     })
+}
+
+/// Whether a mission command carries a global position.
+///
+/// Command-only items (`MAV_CMD_DO_*`) commonly encode `x`/`y` as zero, so the
+/// coordinate alone cannot distinguish them from a real waypoint at (0°, 0°).
+#[allow(deprecated)]
+fn command_has_position(command: MavCmd) -> bool {
+    matches!(
+        command,
+        MavCmd::MAV_CMD_NAV_WAYPOINT
+            | MavCmd::MAV_CMD_NAV_LOITER_UNLIM
+            | MavCmd::MAV_CMD_NAV_LOITER_TURNS
+            | MavCmd::MAV_CMD_NAV_LOITER_TIME
+            | MavCmd::MAV_CMD_NAV_LAND
+            | MavCmd::MAV_CMD_NAV_TAKEOFF
+            | MavCmd::MAV_CMD_NAV_LAND_LOCAL
+            | MavCmd::MAV_CMD_NAV_TAKEOFF_LOCAL
+            | MavCmd::MAV_CMD_NAV_FOLLOW
+            | MavCmd::MAV_CMD_NAV_LOITER_TO_ALT
+            | MavCmd::MAV_CMD_NAV_ARC_WAYPOINT
+            | MavCmd::MAV_CMD_NAV_ROI
+            | MavCmd::MAV_CMD_NAV_PATHPLANNING
+            | MavCmd::MAV_CMD_NAV_SPLINE_WAYPOINT
+            | MavCmd::MAV_CMD_NAV_VTOL_TAKEOFF
+            | MavCmd::MAV_CMD_NAV_VTOL_LAND
+            | MavCmd::MAV_CMD_NAV_PAYLOAD_PLACE
+            | MavCmd::MAV_CMD_NAV_FENCE_RETURN_POINT
+            | MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION
+            | MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION
+            | MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION
+            | MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION
+            | MavCmd::MAV_CMD_NAV_RALLY_POINT
+    )
 }

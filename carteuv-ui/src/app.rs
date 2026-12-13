@@ -21,6 +21,9 @@ pub fn Carteuv() -> Element {
     use_hook(|| {
         let mut receiver = shell.subscribe();
         let mut view = view;
+        // A publish may have landed between `current_view()` and `subscribe()`,
+        // and `subscribe()` marks that value as already seen.
+        view.set(receiver.borrow_and_update().clone());
 
         spawn(async move {
             while receiver.changed().await.is_ok() {
@@ -164,7 +167,7 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                         title: "Send MAV_CMD_COMPONENT_ARM_DISARM",
                         onclick: {
                             let shell = shell.clone();
-                            move |_| shell.dispatch(Event::Ui(UiEvent::ToggleArmed))
+                            move |_| shell.dispatch(Event::Ui(UiEvent::SetArmed { arm: !armed }))
                         },
                         if armed { "DISARM" } else { "ARM" }
                     }

@@ -15,7 +15,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -24,9 +24,9 @@ use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
         ATTITUDE_DATA, BATTERY_STATUS_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
-        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MISSION_ITEM_INT_DATA, MavAutopilot,
-        MavCmd, MavFrame, MavMessage, MavModeFlag, MavState, MavType, NAV_CONTROLLER_OUTPUT_DATA,
-        PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
+        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MISSION_ACK_DATA, MISSION_ITEM_INT_DATA,
+        MavAutopilot, MavCmd, MavFrame, MavMessage, MavMissionResult, MavModeFlag, MavState,
+        MavType, NAV_CONTROLLER_OUTPUT_DATA, PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
     },
     types::CharArray,
 };
@@ -39,6 +39,7 @@ const COMPONENT_ID: u8 = 1;
 const HOME_LAT: f64 = 50.450_1;
 const HOME_LON: f64 = 30.523_4;
 const HOME_ALT: f32 = 150.0;
+static SEQUENCE: AtomicU8 = AtomicU8::new(0);
 const MISSION: [(f64, f64, f32); 5] = [
     (HOME_LAT + 0.000_8, HOME_LON - 0.000_6, 60.0),
     (HOME_LAT + 0.001_2, HOME_LON + 0.000_4, 60.0),
@@ -75,14 +76,18 @@ async fn main() -> anyhow::Result<()> {
                     _ => {}
                 },
                 Ok((header, MavMessage::MISSION_REQUEST_LIST(_))) => {
-                    let message = count_message(
-                        MISSION.len() as u16,
-                        u8::try_from(header.system_id).unwrap_or(0),
-                        header.component_id,
-                    );
+                    let Some(target_system) = target_system(header) else {
+                        continue;
+                    };
+                    let message =
+                        count_message(MISSION.len() as u16, target_system, header.component_id);
                     send_sim_message(&receive_connection, &message).await;
                 }
                 Ok((header, MavMessage::MISSION_REQUEST_INT(data))) => {
+                    let Some(target_system) = target_system(header) else {
+                        continue;
+                    };
+
                     if let Some(&(lat, lon, alt)) = MISSION.get(data.seq as usize) {
                         let message = MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
                             x: (lat * 10_000_000.0) as i32,
@@ -90,12 +95,19 @@ async fn main() -> anyhow::Result<()> {
                             z: alt,
                             seq: data.seq,
                             command: MavCmd::MAV_CMD_NAV_WAYPOINT,
-                            target_system: u8::try_from(header.system_id).unwrap_or(0),
+                            target_system,
                             target_component: header.component_id,
                             frame: MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
                             current: 0,
                             autocontinue: 1,
                             ..Default::default()
+                        });
+                        send_sim_message(&receive_connection, &message).await;
+                    } else {
+                        let message = MavMessage::MISSION_ACK(MISSION_ACK_DATA {
+                            target_system,
+                            target_component: header.component_id,
+                            mavtype: MavMissionResult::MAV_MISSION_INVALID,
                         });
                         send_sim_message(&receive_connection, &message).await;
                     }
@@ -109,7 +121,6 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    let mut sequence = 0_u8;
     let mut interval = time::interval(Duration::from_millis(500));
     let started = time::Instant::now();
     let mut status_index = 0_usize;
@@ -134,9 +145,9 @@ async fn main() -> anyhow::Result<()> {
         let header = MavHeader {
             system_id: u32::from(SYSTEM_ID),
             component_id: COMPONENT_ID,
-            sequence,
+            sequence: next_sequence(),
         };
-        sequence = sequence.wrapping_add(1);
+        let sequence = header.sequence;
 
         let base_mode = if armed.load(Ordering::Relaxed) {
             MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
@@ -303,11 +314,28 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
+fn next_sequence() -> u8 {
+    SEQUENCE.fetch_add(1, Ordering::Relaxed)
+}
+
+fn target_system(header: MavHeader) -> Option<u8> {
+    match u8::try_from(header.system_id) {
+        Ok(system_id) if system_id != 0 => Some(system_id),
+        _ => {
+            tracing::warn!(
+                system_id = header.system_id,
+                "simulator cannot address a mission response to this requester"
+            );
+            None
+        }
+    }
+}
+
 async fn send_sim_message(connection: &Arc<AsyncConnection<MavMessage>>, message: &MavMessage) {
     let header = MavHeader {
         system_id: u32::from(SYSTEM_ID),
         component_id: COMPONENT_ID,
-        sequence: 0,
+        sequence: next_sequence(),
     };
 
     if let Err(error) = connection.send(&header, message).await {
@@ -338,6 +366,8 @@ impl VideoStreams {
                     println!(
                         "video test stream {codec} on port {port} could not be polled ({error})"
                     );
+                    let _ = child.kill();
+                    let _ = child.wait();
                     false
                 }
             });
@@ -371,10 +401,12 @@ fn spawn_video_shutdown(streams: Arc<std::sync::Mutex<VideoStreams>>) {
             let _ = tokio::signal::ctrl_c().await;
         }
 
-        match streams.lock() {
+        let streams = Arc::clone(&streams);
+        let _ = tokio::task::spawn_blocking(move || match streams.lock() {
             Ok(mut streams) => streams.stop(),
             Err(poisoned) => poisoned.into_inner().stop(),
-        }
+        })
+        .await;
         std::process::exit(0);
     });
 }

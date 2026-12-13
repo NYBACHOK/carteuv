@@ -30,14 +30,10 @@ pub fn parse_param_value(data: &PARAM_VALUE_DATA) -> Option<ParamValue> {
 /// `BATT_AMP_PERVLT`, `BATT4_MONITOR` and `BATT2_CAPACITY` all become `BATT`.
 #[must_use]
 pub fn group_name(name: &str) -> &str {
-    let stem = name.split('_').next().unwrap_or(name);
+    let stem = name.split_once('_').map_or(name, |(stem, _)| stem);
     let trimmed = stem.trim_end_matches(|character: char| character.is_ascii_digit());
 
-    if trimmed.is_empty() {
-        "OTHER"
-    } else {
-        &name[..trimmed.len()]
-    }
+    if trimmed.is_empty() { "OTHER" } else { trimmed }
 }
 
 #[must_use]

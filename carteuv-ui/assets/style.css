@@ -13,10 +13,17 @@ body {
   font-family: sans-serif;
   font-size: 13px;
 }
+button,
+input,
+select,
+textarea {
+  /* Form controls do not inherit the page font by default. */
+  font-family: inherit;
+}
 .app {
-  width: 100vw;
-  height: 100vh;
-  min-height: 100vh;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   background: #0b0e14;
@@ -145,7 +152,7 @@ body {
   color: #94a3b8;
   cursor: not-allowed;
 }
-.button.danger {
+.button.danger:not(:disabled) {
   border-color: #7f1d1d;
   color: #fca5a5;
 }
@@ -219,7 +226,12 @@ body {
   white-space: nowrap;
   max-width: 250px;
   overflow: hidden;
+}
+.status > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .dot {
   width: 8px;
@@ -433,7 +445,10 @@ body {
   padding: 0;
 }
 .layer.off {
-  color: #475569;
+  color: #94a3b8;
+}
+.layer.off .layer-dot {
+  opacity: 0.35;
 }
 .layer-dot {
   width: 14px;

@@ -11,7 +11,7 @@
 //! original header, so sequence numbers and payloads are preserved.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
@@ -47,6 +47,7 @@ use crate::{
 };
 
 const RECOVERY_DELAY: Duration = Duration::from_millis(500);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RECV_ERRORS: u32 = 10;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
@@ -88,6 +89,10 @@ impl Counters {
 
 enum ForwardCommand {
     SetTargets(Vec<String>),
+    TargetReady {
+        url: String,
+        connection: Option<MavConnection>,
+    },
     Message(MavHeader, Arc<MavMessage>),
 }
 
@@ -99,7 +104,7 @@ struct Forwarder {
 impl Forwarder {
     fn new(handle: &Handle) -> Self {
         let (tx, rx) = mpsc::channel(FORWARD_QUEUE_CAPACITY);
-        handle.spawn(forward_loop(rx));
+        handle.spawn(forward_loop(rx, tx.clone()));
         Self { tx }
     }
 
@@ -116,13 +121,65 @@ impl Forwarder {
     }
 }
 
-async fn forward_loop(mut rx: mpsc::Receiver<ForwardCommand>) {
+async fn forward_loop(mut rx: mpsc::Receiver<ForwardCommand>, tx: mpsc::Sender<ForwardCommand>) {
     let mut targets = HashMap::<String, MavConnection>::new();
+    let mut wanted = HashSet::<String>::new();
+    let mut connecting = HashSet::<String>::new();
 
     while let Some(command) = rx.recv().await {
         match command {
             ForwardCommand::SetTargets(urls) => {
-                reconcile_forward_targets(&mut targets, urls).await;
+                wanted = urls.iter().cloned().collect();
+                targets.retain(|url, _| {
+                    let keep = wanted.contains(url);
+
+                    if !keep {
+                        tracing::info!(url, "removed MAVLink forward target");
+                    }
+
+                    keep
+                });
+                connecting.retain(|url| wanted.contains(url));
+
+                for url in urls {
+                    if targets.contains_key(&url) || !connecting.insert(url.clone()) {
+                        continue;
+                    }
+
+                    // Connect off the forwarding loop so queued messages keep
+                    // flowing to established targets during a slow connect.
+                    let tx = tx.clone();
+                    tokio::spawn(async move {
+                        let result = connect(normalize_url(&url)).await;
+
+                        if let Err(error) = &result {
+                            tracing::warn!(
+                                url,
+                                error = ?error,
+                                "failed to open MAVLink forward target"
+                            );
+                        }
+
+                        let _ = tx
+                            .send(ForwardCommand::TargetReady {
+                                url,
+                                connection: result.ok().map(Arc::new),
+                            })
+                            .await;
+                    });
+                }
+            }
+            ForwardCommand::TargetReady { url, connection } => {
+                connecting.remove(&url);
+
+                if !wanted.contains(&url) {
+                    continue;
+                }
+
+                if let Some(connection) = connection {
+                    targets.insert(url.clone(), connection);
+                    tracing::info!(url, "added MAVLink forward target");
+                }
             }
             ForwardCommand::Message(header, message) => {
                 for connection in targets.values() {
@@ -135,39 +192,26 @@ async fn forward_loop(mut rx: mpsc::Receiver<ForwardCommand>) {
     }
 }
 
-async fn reconcile_forward_targets(
-    targets: &mut HashMap<String, MavConnection>,
-    urls: Vec<String>,
-) {
-    targets.retain(|url, _| {
-        if urls.contains(url) {
-            true
-        } else {
-            tracing::info!(url, "removed MAVLink forward target");
-            false
-        }
-    });
-
-    for url in urls {
-        if targets.contains_key(&url) {
-            continue;
-        }
-
-        match connect(normalize_url(&url)).await {
-            Ok(connection) => {
-                targets.insert(url.clone(), Arc::new(connection));
-                tracing::info!(url, "added MAVLink forward target");
-            }
-            Err(error) => {
-                tracing::warn!(url, error = ?error, "failed to open MAVLink forward target");
-            }
-        }
-    }
-}
-
 struct ActiveLink {
     connection: MavConnection,
     tasks: Vec<JoinHandle<()>>,
+}
+
+/// Clear the active slot when it still belongs to `connection`.
+///
+/// The reader exits on its own for fatal errors, so without this the manager
+/// would keep a dead connection and later send on it.
+async fn teardown_active(active: &Mutex<Option<ActiveLink>>, connection: &MavConnection) -> bool {
+    let mut current = active.lock().await;
+    let ours = current
+        .as_ref()
+        .is_some_and(|link| Arc::ptr_eq(&link.connection, connection));
+
+    if ours {
+        current.take();
+    }
+
+    ours
 }
 
 pub struct LinkManager {
@@ -216,6 +260,7 @@ impl LinkManager {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     pub async fn connect(&self, url: String) {
         let _lifecycle = self.lifecycle.lock().await;
         self.disconnect_inner().await;
@@ -229,13 +274,22 @@ impl LinkManager {
             .send(Event::Link(LinkEvent::Connecting { url: url.clone() }))
             .await;
 
-        let connection = match connect(url.clone()).await {
-            Ok(connection) => Arc::new(connection),
-            Err(error) => {
+        let connection = match time::timeout(CONNECT_TIMEOUT, connect(url.clone())).await {
+            Ok(Ok(connection)) => Arc::new(connection),
+            Ok(Err(error)) => {
                 let _ = self
                     .events
                     .send(Event::Link(LinkEvent::Error(format!(
                         "Failed to connect to {url}: {error}"
+                    ))))
+                    .await;
+                return;
+            }
+            Err(_) => {
+                let _ = self
+                    .events
+                    .send(Event::Link(LinkEvent::Error(format!(
+                        "Timed out connecting to {url}"
                     ))))
                     .await;
                 return;
@@ -258,6 +312,7 @@ impl LinkManager {
         let reader_last_heartbeat = Arc::clone(&last_heartbeat_ms);
         let reader_connected = Arc::clone(&connected);
         let reader_sequence = Arc::clone(&self.sequence);
+        let reader_active = Arc::clone(&self.active);
         let reader_url = url;
 
         let reader = self.handle.spawn(async move {
@@ -270,6 +325,7 @@ impl LinkManager {
                 system_id,
                 component_id,
                 reader_sequence,
+                reader_active,
                 reader_alive,
                 reader_url,
                 started,
@@ -493,6 +549,7 @@ async fn read_loop(
     system_id: Arc<AtomicU8>,
     component_id: Arc<AtomicU8>,
     sequence: Arc<AtomicU8>,
+    active: Arc<Mutex<Option<ActiveLink>>>,
     alive: Arc<AtomicBool>,
     url: String,
     started: Instant,
@@ -502,6 +559,7 @@ async fn read_loop(
     let mut consecutive_errors = 0_u32;
     let mut mission = MissionState::default();
     let mut mission_target = None::<(u8, u8)>;
+    let mut encode_buffer = Vec::with_capacity(300);
 
     loop {
         let received = if let Some(deadline) = mission.deadline {
@@ -520,7 +578,7 @@ async fn read_loop(
                 let message = Arc::new(message);
                 let vehicle_system = u8::try_from(header.system_id).unwrap_or(0);
                 consecutive_errors = 0;
-                counters.record(encoded_size(header, message.as_ref()));
+                counters.record(encoded_size(&mut encode_buffer, header, message.as_ref()));
 
                 if let MavMessage::HEARTBEAT(data) = message.as_ref()
                     && is_autopilot_heartbeat(data)
@@ -571,6 +629,7 @@ async fn read_loop(
                         }
                         Err(TrySendError::Closed(_)) => {
                             alive.store(false, Ordering::Relaxed);
+                            let _ = teardown_active(&active, &connection).await;
                             return;
                         }
                     }
@@ -612,6 +671,7 @@ async fn read_loop(
 
                 if consecutive_errors >= MAX_RECV_ERRORS {
                     alive.store(false, Ordering::Relaxed);
+                    let _ = teardown_active(&active, &connection).await;
                     let _ = events
                         .send(Event::Link(LinkEvent::Error(format!(
                             "MAVLink link lost: {error}"
@@ -889,9 +949,9 @@ async fn stats_loop(counters: Arc<Counters>, events: mpsc::Sender<Event>, alive:
     }
 }
 
-fn encoded_size(header: MavHeader, message: &MavMessage) -> u64 {
-    let mut buffer = Vec::with_capacity(300);
-    mavlink::write_v2_msg(&mut buffer, header, message).map_or(0, |length| length as u64)
+fn encoded_size(buffer: &mut Vec<u8>, header: MavHeader, message: &MavMessage) -> u64 {
+    buffer.clear();
+    mavlink::write_v2_msg(buffer, header, message).map_or(0, |length| length as u64)
 }
 
 fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
@@ -1052,7 +1112,7 @@ pub fn normalize_url(url: &str) -> String {
         return url.to_owned();
     }
 
-    if url.chars().all(|character| character.is_ascii_digit()) {
+    if !url.is_empty() && url.chars().all(|character| character.is_ascii_digit()) {
         return format!("udpin:0.0.0.0:{url}");
     }
 

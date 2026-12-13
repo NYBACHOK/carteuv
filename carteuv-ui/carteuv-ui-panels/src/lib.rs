@@ -42,29 +42,31 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
                     {view_button("PAR", RightView::Params, top, true, &shell)}
                 }
 
-                div { class: "bar-group",
-                    div { class: "bar-divider" }
-                    {view_button(
-                        "INS",
-                        RightView::Inspector,
-                        if split { bottom } else { RightView::Closed },
-                        false,
-                        &shell,
-                    )}
-                    {view_button(
-                        "MSG",
-                        RightView::Messages,
-                        if split { bottom } else { RightView::Closed },
-                        false,
-                        &shell,
-                    )}
-                    {view_button(
-                        "PAR",
-                        RightView::Params,
-                        if split { bottom } else { RightView::Closed },
-                        false,
-                        &shell,
-                    )}
+                if split {
+                    div { class: "bar-group",
+                        div { class: "bar-divider" }
+                        {view_button(
+                            "INS",
+                            RightView::Inspector,
+                            bottom,
+                            false,
+                            &shell,
+                        )}
+                        {view_button(
+                            "MSG",
+                            RightView::Messages,
+                            bottom,
+                            false,
+                            &shell,
+                        )}
+                        {view_button(
+                            "PAR",
+                            RightView::Params,
+                            bottom,
+                            false,
+                            &shell,
+                        )}
+                    }
                 }
             }
         }
@@ -204,7 +206,7 @@ fn inspector_body(vm: &ViewModel, shell: &Shell) -> Element {
         .inspector
         .selected
         .as_ref()
-        .map(|message| message.name.clone());
+        .map(|message| message.name.as_str());
 
     rsx! {
         div { class: "inspector",
@@ -221,7 +223,7 @@ fn inspector_body(vm: &ViewModel, shell: &Shell) -> Element {
                 for message in vm.inspector.messages.iter() {
                     div {
                         key: "{message.name}",
-                        class: if selected_name.as_deref() == Some(message.name.as_str()) { "msg-row active" } else { "msg-row" },
+                        class: if selected_name == Some(message.name.as_str()) { "msg-row active" } else { "msg-row" },
                         onclick: {
                             let shell = shell.clone();
                             let name = message.name.clone();

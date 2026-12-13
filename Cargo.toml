@@ -47,6 +47,7 @@ sled = "0.34"
 tokio = "1.54"
 
 # ui
+# Pinned exactly: alpha release; bump dioxus and dioxus-native together manually.
 dioxus = { version = "=0.8.0-alpha.4", default-features = false, features = [
     "asset",
     "document",
@@ -99,6 +100,6 @@ unwrap_used = "warn"
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = "debuginfo"

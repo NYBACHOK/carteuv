@@ -7,6 +7,7 @@ const LEFT_BAR_WIDTH: f64 = 46.0;
 const RIGHT_PANEL_WIDTH: f64 = 470.0;
 const RIGHT_PANEL_CLOSED_WIDTH: f64 = 46.0;
 const TOP_BAR_HEIGHT: f64 = 88.0;
+const SPLIT_BORDER_HEIGHT: f64 = 2.0;
 
 #[cfg(feature = "native")]
 pub fn use_window_size() -> Signal<(f64, f64)> {
@@ -53,7 +54,11 @@ pub fn map_dimensions(
     };
     let width = window_width - LEFT_BAR_WIDTH - right_width;
     let height = window_height - TOP_BAR_HEIGHT;
-    let height = if split { (height - 2.0) * 0.5 } else { height };
+    let height = if split {
+        height * 0.5 - SPLIT_BORDER_HEIGHT
+    } else {
+        height
+    };
 
     (width.max(1.0), height.max(1.0))
 }

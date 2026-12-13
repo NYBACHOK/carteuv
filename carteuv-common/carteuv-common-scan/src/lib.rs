@@ -9,7 +9,8 @@ use std::time::Duration;
 use carteuv_core::{ScanPort, ScanResult};
 use tokio::{net::UdpSocket, task::JoinSet, time::Instant};
 
-// Default MAVLink heartbeat streams are 1 Hz, so allow at least two beats.
+// Default MAVLink streams publish a heartbeat at 1 Hz, so a 2 s window is
+// enough to catch at least one frame for detection.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(2);
 const CANDIDATE_PORTS: &[u16] = &[
     14540, 14541, 14542, 14543, 14544, 14545, 14546, 14547, 14548, 14549, 14550, 14551, 14552,
@@ -41,7 +42,11 @@ async fn scan_one(port: u16) -> Option<ScanPort> {
     let socket = match UdpSocket::bind(("0.0.0.0", port)).await {
         Ok(socket) => socket,
         Err(error) => {
-            tracing::debug!(port, error = ?error, "UDP scan bind failed");
+            if error.kind() == std::io::ErrorKind::AddrInUse {
+                tracing::debug!(port, error = ?error, "UDP scan skipped, port already in use");
+            } else {
+                tracing::warn!(port, error = ?error, "UDP scan bind failed");
+            }
             return None;
         }
     };
@@ -68,7 +73,7 @@ async fn scan_one(port: u16) -> Option<ScanPort> {
             }
             Ok(Err(error)) => {
                 tracing::debug!(port, error = ?error, "UDP scan receive failed");
-                return None;
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
             Err(_) => return None,
         }

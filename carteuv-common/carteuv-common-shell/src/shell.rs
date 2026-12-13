@@ -38,6 +38,9 @@ pub struct Shell {
 impl Shell {
     /// Create the shell and start its background event loop.
     ///
+    /// This opens the tile cache and video-history sled databases, so it may
+    /// block on disk I/O; call it before starting the UI event loop.
+    ///
     /// # Panics
     ///
     /// Panics if the Tokio runtime for the shell cannot be created.
@@ -123,10 +126,16 @@ impl Shell {
     }
 
     pub fn dispatch(&self, event: Event) {
+        let user_command = matches!(event, Event::Ui(_));
+
         match self.events.try_send(event) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
-                tracing::debug!("CarteUV shell event queue is full; dropping UI event");
+                if user_command {
+                    tracing::warn!("CarteUV shell event queue is full; dropping a UI command");
+                } else {
+                    tracing::debug!("CarteUV shell event queue is full; dropping UI event");
+                }
             }
             Err(TrySendError::Closed(_)) => {
                 tracing::warn!("CarteUV shell event loop has stopped");
@@ -174,7 +183,7 @@ impl EffectRunner {
 
     fn publish(&self) {
         let mut view = self.core.view();
-        view.generation = self.generation.fetch_add(1, Ordering::Relaxed);
+        view.generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let _ = self.views.send(Arc::new(view));
     }
 

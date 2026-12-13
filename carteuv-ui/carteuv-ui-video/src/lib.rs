@@ -51,9 +51,14 @@ pub fn VideoPanel(vm: Arc<ViewModel>) -> Element {
                         onblur: {
                             let shell = shell.clone();
                             let channel = editing.channel;
+                            let source_url = source_url.clone();
                             move |_| {
                                 let value = url();
-                                if !value.trim().is_empty() {
+                                if value.trim().is_empty() {
+                                    // Keep the field in sync with the source the
+                                    // model will actually use.
+                                    url.set(source_url.clone());
+                                } else {
                                     shell.dispatch(Event::Ui(UiEvent::VideoSourceChanged {
                                         channel,
                                         url: value,

@@ -40,6 +40,7 @@ impl GeoPoint {
     pub fn is_valid(self) -> bool {
         self.lat.is_finite()
             && self.lon.is_finite()
+            && self.alt.is_finite()
             && self.lat.abs() <= 90.0
             && self.lon.abs() <= 180.0
     }
@@ -413,7 +414,7 @@ const SUB_MODES: &[FlightMode] = &[
 /// autopilots so the UI does not offer unsafe mode ids.
 #[must_use]
 pub fn flight_modes_for(autopilot: &str, vehicle_type: &str) -> &'static [FlightMode] {
-    if !autopilot.contains("ARDUPILOT") {
+    if !autopilot.to_ascii_uppercase().contains("ARDUPILOT") {
         return &[];
     }
 
@@ -423,8 +424,14 @@ pub fn flight_modes_for(autopilot: &str, vehicle_type: &str) -> &'static [Flight
         ROVER_MODES
     } else if vehicle_type.contains("SUBMARINE") {
         SUB_MODES
-    } else {
+    } else if vehicle_type.contains("COPTER")
+        || vehicle_type.contains("ROTOR")
+        || vehicle_type.contains("HELICOPTER")
+        || vehicle_type.contains("COAXIAL")
+    {
         COPTER_MODES
+    } else {
+        &[]
     }
 }
 
@@ -481,7 +488,7 @@ pub struct ParamGroupView {
     pub collapsed: bool,
 }
 
-/// Default number of parameters above which a group starts collapsed.
+/// Default number of parameters at or above which a group starts collapsed.
 pub const PARAM_GROUP_FOLD_THRESHOLD: usize = 10;
 
 #[derive(Debug, Clone, Copy)]
@@ -1134,20 +1141,22 @@ impl PartialEq for ViewModel {
 
 impl Default for MapView {
     fn default() -> Self {
+        let map = MapModel::default();
+
         Self {
-            center_lat: 20.0,
-            center_lon: 0.0,
-            zoom: 2,
-            source: MapSource::OpenStreetMap,
-            attribution: MapSource::OpenStreetMap.attribution(),
-            follow: true,
-            show_vehicle: true,
-            show_gps1: true,
-            show_gps2: true,
-            show_mission: true,
-            show_mission_line: true,
-            width: MAP_VIEW_WIDTH,
-            height: MAP_VIEW_HEIGHT,
+            center_lat: map.center_lat,
+            center_lon: map.center_lon,
+            zoom: map.zoom,
+            source: map.source,
+            attribution: map.source.attribution(),
+            follow: map.follow,
+            show_vehicle: map.show_vehicle,
+            show_gps1: map.show_gps1,
+            show_gps2: map.show_gps2,
+            show_mission: map.show_mission,
+            show_mission_line: map.show_mission_line,
+            width: map.viewport_width,
+            height: map.viewport_height,
             tiles: Vec::new(),
             vehicle_trail: TrailView { points: Vec::new() },
             gps1_trail: TrailView { points: Vec::new() },

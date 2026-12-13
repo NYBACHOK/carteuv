@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish = false
 
 [features]
+# `native` and `webview` are mutually exclusive. Keep `native` as the default
+# so building this crate on its own works; `carteuv-ui` disables defaults and
+# selects the renderer explicitly.
 default = ["native"]
 native = ["dep:dioxus-native"]
 webview = ["dioxus/desktop"]

@@ -165,7 +165,7 @@ impl VideoClient {
             source,
             generation,
             retry,
-            Arc::downgrade(self),
+            &Arc::downgrade(self),
         ) {
             Ok((pipeline, watcher)) => {
                 let mut channels = self.lock_channels();
@@ -255,7 +255,7 @@ fn start_pipeline(
     source: &VideoSourceConfig,
     generation: u64,
     retry: bool,
-    client: Weak<VideoClient>,
+    client: &Weak<VideoClient>,
 ) -> anyhow::Result<(gstreamer::Pipeline, Option<JoinHandle<()>>)> {
     let pipeline_description = pipeline_description(source)?;
 
@@ -274,11 +274,21 @@ fn start_pipeline(
         .downcast::<AppSink>()
         .map_err(|_| anyhow::anyhow!("GStreamer appsink has an unexpected type"))?;
 
+    let watcher_client = client.clone();
     appsink.set_callbacks(
         AppSinkCallbacks::builder()
             .new_sample({
                 let events = events.clone();
+                let client = client.clone();
                 move |appsink| {
+                    if let Some(client) = client.upgrade()
+                        && client.lock_channels()[channel.index()].generation != generation
+                    {
+                        // A restarted or torn-down pipeline can still deliver a
+                        // sample while it transitions to Null; drop stale frames.
+                        return Ok(gstreamer::FlowSuccess::Ok);
+                    }
+
                     match appsink.pull_sample() {
                         Ok(sample) => match frame_from_sample(channel, &sample) {
                             Some(frame) => {
@@ -319,7 +329,13 @@ fn start_pipeline(
     }
 
     let watcher = watch_bus(
-        handle, events, channel, &pipeline, generation, retry, client,
+        handle,
+        events,
+        channel,
+        &pipeline,
+        generation,
+        retry,
+        watcher_client,
     );
 
     Ok((pipeline, watcher))
@@ -433,7 +449,9 @@ fn redact_credentials(input: &str) -> String {
         let (prefix, tail) = rest.split_at(position + 3);
         output.push_str(prefix);
 
-        if let Some(at) = tail.find('@') {
+        let authority_end = tail.find(['/', '?', '#']).unwrap_or(tail.len());
+
+        if let Some(at) = tail[..authority_end].find('@') {
             let (_userinfo, suffix) = tail.split_at(at);
             output.push_str("***");
             rest = suffix;
@@ -518,7 +536,8 @@ fn retry_pipeline(
 }
 
 fn send_error(events: &mpsc::Sender<Event>, channel: VideoChannel, error: String) {
-    if let Err(send_error) = events.try_send(Event::VideoError { channel, error }) {
+    // Errors are low-rate and must not be dropped when the queue is busy.
+    if let Err(send_error) = events.blocking_send(Event::VideoError { channel, error }) {
         debug!(%send_error, "failed to send video error");
     }
 }

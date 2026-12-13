@@ -15,9 +15,13 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use carteuv_common_storage::TileStore;
 use carteuv_core::{Event, TileData, TileKey, TileRequest};
 use futures::StreamExt as _;
-use tokio::{runtime::Handle, sync::mpsc};
+use tokio::{
+    runtime::Handle,
+    sync::{Semaphore, mpsc},
+};
 
 const MAX_CONCURRENT_TILE_REQUESTS: usize = 8;
+const MAX_TILE_BYTES: usize = 4 * 1024 * 1024;
 const TILE_USER_AGENT: &str = concat!(
     "carteuv/",
     env!("CARGO_PKG_VERSION"),
@@ -28,6 +32,7 @@ const TILE_USER_AGENT: &str = concat!(
 pub struct TileClient {
     client: reqwest::Client,
     in_flight: Arc<Mutex<HashSet<TileKey>>>,
+    permits: Arc<Semaphore>,
     events: mpsc::Sender<Event>,
     handle: Handle,
     cache: Option<TileStore>,
@@ -52,6 +57,7 @@ impl TileClient {
         Self {
             client,
             in_flight: Arc::new(Mutex::new(HashSet::new())),
+            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_TILE_REQUESTS)),
             events,
             handle,
             cache: TileStore::open(),
@@ -82,6 +88,7 @@ impl TileClient {
             set: Arc::clone(&self.in_flight),
         };
         let client = self.client.clone();
+        let permits = Arc::clone(&self.permits);
         let events = self.events.clone();
         let handle = self.handle.clone();
         let cache = self.cache.clone();
@@ -118,7 +125,7 @@ impl TileClient {
                         cached = cached_tiles.len(),
                         "served map tiles from disk cache"
                     );
-                    if let Err(error) = events.try_send(Event::TilesLoaded(cached_tiles)) {
+                    if let Err(error) = events.send(Event::TilesLoaded(cached_tiles)).await {
                         tracing::debug!(error = ?error, "failed to deliver cached tiles to shell");
                     }
                 }
@@ -134,18 +141,23 @@ impl TileClient {
             let downloaded = futures::stream::iter(misses)
                 .map(|request| {
                     let client = client.clone();
+                    let permits = Arc::clone(&permits);
                     let events = events.clone();
 
                     async move {
                         let key = request.key;
+                        let Ok(_permit) = permits.acquire().await else {
+                            return (key, None);
+                        };
 
                         match fetch_one(&client, &request).await {
                             Ok(bytes) => {
-                                if let Err(error) =
-                                    events.try_send(Event::TilesLoaded(vec![TileData {
+                                if let Err(error) = events
+                                    .send(Event::TilesLoaded(vec![TileData {
                                         key,
                                         data_url: bytes_to_data_url(&bytes).into(),
                                     }]))
+                                    .await
                                 {
                                     tracing::debug!(error = ?error, "failed to deliver tile to shell");
                                 }
@@ -177,15 +189,22 @@ impl TileClient {
             }
 
             if !failed.is_empty()
-                && let Err(error) = events.try_send(Event::TilesFailed(failed))
+                && let Err(error) = events.send(Event::TilesFailed(failed)).await
             {
                 tracing::debug!(error = ?error, "failed to deliver tile failures to shell");
             }
 
             if let Some(cache) = cache
                 && !successful.is_empty()
+                && let Err(error) = handle
+                    .spawn_blocking(move || cache.store_many(successful))
+                    .await
             {
-                handle.spawn_blocking(move || cache.store_many(successful));
+                tracing::warn!(
+                    error = ?error,
+                    is_panic = error.is_panic(),
+                    "tile cache write task failed"
+                );
             }
         });
     }
@@ -214,7 +233,19 @@ impl Drop for InFlightGuard {
 
 async fn fetch_one(client: &reqwest::Client, request: &TileRequest) -> anyhow::Result<Vec<u8>> {
     let response = client.get(&request.url).send().await?.error_for_status()?;
+
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_TILE_BYTES as u64)
+    {
+        anyhow::bail!("tile body exceeds {MAX_TILE_BYTES} bytes");
+    }
+
     let bytes = response.bytes().await?;
+    anyhow::ensure!(
+        bytes.len() <= MAX_TILE_BYTES,
+        "tile body exceeds {MAX_TILE_BYTES} bytes"
+    );
 
     Ok(bytes.to_vec())
 }

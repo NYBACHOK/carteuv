@@ -8,6 +8,8 @@ publish = false
 description = "MAVLink ground control station with map, telemetry, parameters and video"
 
 [features]
+# `native` and `webview` are mutually exclusive. Webview builds must use
+# `--no-default-features --features webview`; `src/lib.rs` rejects both.
 default = ["native"]
 native = [
     "dep:dioxus-native",
@@ -46,8 +48,13 @@ category = "Utility"
 out-dir = "../dist"
 binaries-dir = "../target/release"
 icons = [
+    "assets/icons/16x16.png",
     "assets/icons/32x32.png",
+    "assets/icons/48x48.png",
+    "assets/icons/64x64.png",
     "assets/icons/128x128.png",
+    "assets/icons/256x256.png",
+    "assets/icons/512x512.png",
     "assets/icons/icon.ico",
     "assets/icons/icon.icns",
 ]
@@ -76,6 +83,7 @@ assets = [
     ["assets/icons/64x64.png", "usr/share/icons/hicolor/64x64/apps/carteuv.png", "644"],
     ["assets/icons/128x128.png", "usr/share/icons/hicolor/128x128/apps/carteuv.png", "644"],
     ["assets/icons/256x256.png", "usr/share/icons/hicolor/256x256/apps/carteuv.png", "644"],
+    ["assets/icons/512x512.png", "usr/share/icons/hicolor/512x512/apps/carteuv.png", "644"],
     ["../README.md", "usr/share/doc/carteuv/README.md", "644"],
 ]
 
@@ -94,6 +102,7 @@ assets = [
     { source = "carteuv-ui/assets/icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/carteuv.png", mode = "644" },
     { source = "carteuv-ui/assets/icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/carteuv.png", mode = "644" },
     { source = "carteuv-ui/assets/icons/256x256.png", dest = "/usr/share/icons/hicolor/256x256/apps/carteuv.png", mode = "644" },
+    { source = "carteuv-ui/assets/icons/512x512.png", dest = "/usr/share/icons/hicolor/512x512/apps/carteuv.png", mode = "644" },
     { source = "README.md", dest = "/usr/share/doc/carteuv/README.md", mode = "644" },
 ]
 

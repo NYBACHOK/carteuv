@@ -80,7 +80,9 @@ impl crux_core::App for CarteuvApp {
                     LinkPhase::Disconnecting => {}
                 },
                 UiEvent::ScanClicked => {
-                    if matches!(
+                    if model.connection.phase == LinkPhase::Scanning {
+                        "Scan already in progress".clone_into(&mut model.connection.detail);
+                    } else if matches!(
                         model.connection.phase,
                         LinkPhase::Connected | LinkPhase::Connecting | LinkPhase::Disconnecting
                     ) {
@@ -203,15 +205,12 @@ impl crux_core::App for CarteuvApp {
                     commands.push(forwarding_command(model));
                 }
 
-                UiEvent::ToggleArmed => {
+                UiEvent::SetArmed { arm } => {
                     if model.connection.phase == LinkPhase::Connected
-                        && let Some(vehicle) = &model.connection.vehicle
+                        && model.connection.vehicle.is_some()
                     {
                         let command: Command<Effect, Event> =
-                            Command::notify_shell(ArmDisarmOperation {
-                                arm: !vehicle.armed,
-                            })
-                            .into();
+                            Command::notify_shell(ArmDisarmOperation { arm }).into();
                         commands.push(command);
                     }
                 }
@@ -477,8 +476,15 @@ impl crux_core::App for CarteuvApp {
                 }
             }
             Event::Param(param) => {
+                let changed = model.params.get(&param.name).is_none_or(|existing| {
+                    existing.value.to_bits() != param.value.to_bits()
+                        || existing.index != param.index
+                });
                 model.params.insert(param.name.clone(), param);
-                model.refresh_param_groups();
+
+                if changed {
+                    model.refresh_param_groups();
+                }
             }
             Event::MissionItem(item) => {
                 model.map.upsert_mission_item(item);
@@ -519,6 +525,8 @@ impl crux_core::App for CarteuvApp {
                 if target_changed {
                     model.connection.params_requested = false;
                     model.map.mission.clear();
+                    model.params.clear();
+                    model.refresh_param_groups();
                 }
 
                 if !model.connection.params_requested {
@@ -699,6 +707,13 @@ fn tile_command(model: &mut Model) -> Command<Effect, Event> {
         .iter()
         .map(|request| request.key)
         .collect::<BTreeSet<_>>();
+
+    // A cached tile can be evicted while the viewport is unchanged; forget
+    // those keys so they are requested again.
+    let tiles = &model.tiles;
+    model
+        .last_tile_request
+        .retain(|key| tiles.contains_key(key));
 
     if visible_keys == model.last_tile_request {
         return Command::done();

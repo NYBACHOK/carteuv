@@ -101,7 +101,7 @@ pub enum UiEvent {
     ProxyAdd,
     ProxyRemove(String),
 
-    ToggleArmed,
+    SetArmed { arm: bool },
     ToggleModeMenu,
     SetMode { mode: u32 },
     ClearTrails,

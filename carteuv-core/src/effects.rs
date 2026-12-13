@@ -2,13 +2,13 @@
 
 use crux_core::{capability::Operation, render::RenderOperation};
 
-use crate::model::{ScanResult, TileRequest, VideoChannel, VideoSourceConfig};
+use crate::model::{TileRequest, VideoChannel, VideoSourceConfig};
 
 #[derive(Debug, Clone)]
 pub struct ScanPortsOperation;
 
 impl Operation for ScanPortsOperation {
-    type Output = ScanResult;
+    type Output = ();
 }
 
 #[derive(Debug, Clone)]

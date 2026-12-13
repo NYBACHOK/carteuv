@@ -3,10 +3,10 @@
 use mavlink::types::CharArray;
 
 pub(crate) fn char_array<const N: usize>(value: &CharArray<N>) -> String {
-    String::from_utf8_lossy(value.as_slice())
-        .trim_end_matches('\0')
-        .trim()
-        .to_owned()
+    let mut text = String::from_utf8_lossy(value.as_slice()).into_owned();
+    let trimmed_len = text.trim_end_matches('\0').trim_end().len();
+    text.truncate(trimmed_len);
+    text
 }
 
 pub(crate) fn enum_label(value: &str, prefix: &str) -> String {

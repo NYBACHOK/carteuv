@@ -61,7 +61,20 @@ pub fn project(
     width: f64,
     height: f64,
 ) -> (f64, f64) {
-    let (center_x, center_y) = lat_lon_to_world(center_lat, center_lon, zoom);
+    let center = lat_lon_to_world(center_lat, center_lon, zoom);
+
+    project_with_center(point, center, zoom, width, height)
+}
+
+#[must_use]
+pub fn project_with_center(
+    point: GeoPoint,
+    center: (f64, f64),
+    zoom: u8,
+    width: f64,
+    height: f64,
+) -> (f64, f64) {
+    let (center_x, center_y) = center;
     let (point_x, point_y) = lat_lon_to_world(point.lat, point.lon, zoom);
     let world = world_size(zoom);
     let mut dx = point_x - center_x;
@@ -150,46 +163,53 @@ pub fn fit_view(
     width: f64,
     height: f64,
 ) -> Option<(f64, f64, u8)> {
-    let points = points
-        .into_iter()
-        .filter(|point| point.is_valid())
-        .collect::<Vec<_>>();
-
-    if points.is_empty() {
-        return None;
-    }
-
+    let mut any = false;
     let mut min_lat = f64::MAX;
     let mut max_lat = f64::MIN;
     let mut min_lon = f64::MAX;
     let mut max_lon = f64::MIN;
+    let mut shifted_min_lon = f64::MAX;
+    let mut shifted_max_lon = f64::MIN;
 
-    for point in &points {
+    for point in points {
+        if !point.is_valid() {
+            continue;
+        }
+
+        any = true;
         min_lat = min_lat.min(point.lat);
         max_lat = max_lat.max(point.lat);
         min_lon = min_lon.min(point.lon);
         max_lon = max_lon.max(point.lon);
+
+        let shifted_lon = if point.lon < 0.0 {
+            point.lon + 360.0
+        } else {
+            point.lon
+        };
+        shifted_min_lon = shifted_min_lon.min(shifted_lon);
+        shifted_max_lon = shifted_max_lon.max(shifted_lon);
+    }
+
+    if !any {
+        return None;
     }
 
     // A set that straddles the antimeridian has a 359° arithmetic span. Shift
     // western longitudes by +360° so the span is the short way around.
     let shifted = max_lon - min_lon > 180.0;
     if shifted {
-        min_lon = f64::MAX;
-        max_lon = f64::MIN;
-
-        for point in &points {
-            let lon = if point.lon < 0.0 {
-                point.lon + 360.0
-            } else {
-                point.lon
-            };
-            min_lon = min_lon.min(lon);
-            max_lon = max_lon.max(lon);
-        }
+        min_lon = shifted_min_lon;
+        max_lon = shifted_max_lon;
     }
 
-    let center_lat = f64::midpoint(min_lat, max_lat);
+    // Fit vertically in projected (Mercator) space; the arithmetic latitude
+    // midpoint is not the visual centre for wide latitude ranges.
+    let center_lat = {
+        let (_, min_y) = lat_lon_to_world(min_lat, 0.0, 0);
+        let (_, max_y) = lat_lon_to_world(max_lat, 0.0, 0);
+        world_to_lat_lon(0.0, f64::midpoint(min_y, max_y), 0).0
+    };
     let center_lon = if shifted {
         (f64::midpoint(min_lon, max_lon) + 180.0).rem_euclid(360.0) - 180.0
     } else {
@@ -227,7 +247,8 @@ pub fn build_map_view(map: &MapModel) -> MapView {
             data_url: None,
         })
         .collect::<Vec<_>>();
-    let project_point = |point| project(point, map.center_lat, map.center_lon, zoom, width, height);
+    let center = lat_lon_to_world(map.center_lat, map.center_lon, zoom);
+    let project_point = |point| project_with_center(point, center, zoom, width, height);
 
     MapView {
         center_lat: map.center_lat,
@@ -287,6 +308,7 @@ fn project_mission(
     mission
         .iter()
         .step_by(step)
+        .filter(|(_, point)| point.is_valid())
         .map(|(seq, point)| {
             let (x, y) = project_point(*point);
             MissionItemView { seq: *seq, x, y }

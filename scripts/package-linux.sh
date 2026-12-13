@@ -16,14 +16,17 @@ for tool in cargo-deb cargo-generate-rpm; do
   }
 done
 
+expected_deb_version=3.8.0
+expected_rpm_version=0.21.1
 deb_version=$(cargo deb --version | awk '{print $2}')
 rpm_version=$(cargo generate-rpm --version | awk '{print $2}')
-if [[ "$deb_version" != "3.8.0" || "$rpm_version" != "0.21.1" ]]; then
-  echo "error: expected cargo-deb 3.8.0 and cargo-generate-rpm 0.21.1, got $deb_version and $rpm_version" >&2
+if [[ "$deb_version" != "$expected_deb_version" || "$rpm_version" != "$expected_rpm_version" ]]; then
+  echo "error: expected cargo-deb $expected_deb_version and cargo-generate-rpm $expected_rpm_version, got $deb_version and $rpm_version" >&2
   exit 1
 fi
 
-rm -f target/debian/*.deb target/generate-rpm/*.rpm
+target_dir=${CARGO_TARGET_DIR:-target}
+rm -f "$target_dir"/debian/*.deb "$target_dir"/generate-rpm/*.rpm
 
 cargo build --locked --release -p carteuv-ui --bin carteuv
 cargo deb -p carteuv-ui --no-build
@@ -31,8 +34,8 @@ cargo deb -p carteuv-ui --no-build
 cargo generate-rpm -p carteuv-ui
 
 shopt -s nullglob
-debs=(target/debian/*.deb)
-rpms=(target/generate-rpm/*.rpm)
+debs=("$target_dir"/debian/*.deb)
+rpms=("$target_dir"/generate-rpm/*.rpm)
 if ((${#debs[@]} == 0)) || ((${#rpms[@]} == 0)); then
   echo 'error: expected both a .deb and an .rpm package' >&2
   exit 1
@@ -40,4 +43,4 @@ fi
 
 packages=("${debs[@]}" "${rpms[@]}")
 printf '\nPackages:\n'
-ls -1 "${packages[@]}"
+printf '%s\n' "${packages[@]}"

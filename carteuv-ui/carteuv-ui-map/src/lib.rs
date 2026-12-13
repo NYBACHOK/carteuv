@@ -130,7 +130,15 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                 },
                 onmouseup: {
                     let drag_last = Rc::clone(&drag_last);
-                    move |_| *drag_last.borrow_mut() = None
+                    move |event| {
+                        if !event
+                            .data()
+                            .held_buttons()
+                            .contains(MouseButton::Primary)
+                        {
+                            *drag_last.borrow_mut() = None;
+                        }
+                    }
                 },
                 onmouseleave: {
                     let drag_last = Rc::clone(&drag_last);
@@ -139,6 +147,7 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                 onwheel: {
                     let shell = shell.clone();
                     move |event| {
+                        event.prevent_default();
                         let delta = event.data().delta().strip_units().y;
                         if delta < 0.0 {
                             shell.dispatch(Event::Ui(UiEvent::MapZoomIn));
@@ -157,7 +166,7 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                     for tile in map.tiles.iter() {
                         if let Some(data) = &tile.data_url {
                             image {
-                                key: "{tile.key:?}-{tile.x:.0}-{tile.y:.0}",
+                                key: "{tile.key.source:?}-{tile.key.zoom}-{tile.key.x}-{tile.key.y}",
                                 x: "{tile.x}",
                                 y: "{tile.y}",
                                 width: "256",

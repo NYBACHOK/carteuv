@@ -47,6 +47,10 @@ impl TileStore {
         }
     }
 
+    /// Read cached tiles for `requests`; misses and read errors are omitted.
+    ///
+    /// This performs blocking disk I/O and must not be called directly from an
+    /// async task; offload it (for example with `spawn_blocking`).
     #[must_use]
     pub fn load_many(&self, requests: &[TileRequest]) -> Vec<(TileKey, Vec<u8>)> {
         requests
@@ -62,11 +66,18 @@ impl TileStore {
             .collect()
     }
 
+    /// Store downloaded tiles as one atomic sled batch.
+    ///
+    /// This performs blocking disk I/O and must not be called directly from an
+    /// async task; offload it (for example with `spawn_blocking`).
     pub fn store_many(&self, tiles: Vec<(TileKey, Vec<u8>)>) {
+        let mut batch = sled::Batch::default();
         for (key, bytes) in tiles {
-            if let Err(error) = self.db.insert(cache_key(key), bytes) {
-                tracing::debug!(error = ?error, "tile cache write failed");
-            }
+            batch.insert(cache_key(key), bytes);
+        }
+
+        if let Err(error) = self.db.apply_batch(batch) {
+            tracing::debug!(error = ?error, "tile cache write failed");
         }
 
         // Durability is not required for a disposable cache; sled flushes the
