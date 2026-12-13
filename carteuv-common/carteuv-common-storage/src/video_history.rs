@@ -76,9 +76,14 @@ impl VideoHistory {
     /// Add a URL to the front of a camera's history and return the new list.
     ///
     /// The write lock serializes concurrent recordings so two updates cannot
-    /// overwrite each other, and a read failure never truncates the stored
-    /// history.
-    pub fn record(&self, channel: VideoChannel, url: &str) -> Vec<String> {
+    /// overwrite each other. A read or write failure is returned to the caller
+    /// so it can keep the previous UI state instead of publishing unpersisted
+    /// entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the stored history cannot be read or written.
+    pub fn record(&self, channel: VideoChannel, url: &str) -> anyhow::Result<Vec<String>> {
         let url = url.trim();
 
         if url.is_empty()
@@ -86,7 +91,7 @@ impl VideoHistory {
                 .chars()
                 .any(|character| character.is_control() || character.is_whitespace())
         {
-            return self.load(channel);
+            return Ok(self.load(channel));
         }
 
         let _guard = self.lock_writes();
@@ -95,7 +100,7 @@ impl VideoHistory {
             Ok(None) => Vec::new(),
             Err(error) => {
                 tracing::warn!(error = ?error, "video history read failed");
-                return Vec::new();
+                return Err(error.into());
             }
         };
 
@@ -106,9 +111,10 @@ impl VideoHistory {
         let value = entries.join("\n");
         if let Err(error) = self.entries.insert(key(channel), value.as_bytes()) {
             tracing::warn!(error = ?error, "failed to store video history");
+            return Err(error.into());
         }
 
-        entries
+        Ok(entries)
     }
 
     fn lock_writes(&self) -> MutexGuard<'_, ()> {

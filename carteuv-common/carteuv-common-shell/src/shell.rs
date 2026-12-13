@@ -249,7 +249,17 @@ impl EffectRunner {
                         let events = self.events.clone();
                         let url = source.url.clone();
                         self.handle.spawn_blocking(move || {
-                            let entries = history.record(channel, &url);
+                            let entries = match history.record(channel, &url) {
+                                Ok(entries) => entries,
+                                Err(error) => {
+                                    tracing::warn!(
+                                        error = ?error,
+                                        "failed to record video history"
+                                    );
+                                    return;
+                                }
+                            };
+
                             if let Err(error) =
                                 events.try_send(Event::VideoHistory { channel, entries })
                             {
