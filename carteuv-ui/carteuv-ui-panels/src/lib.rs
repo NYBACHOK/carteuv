@@ -317,20 +317,38 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
     let state = write.map(|write| write.state);
     let pending = state == Some(ParamWriteState::Pending);
     let mut draft = use_signal(|| format_value(param.value));
+    let mut dirty = use_signal(|| false);
+    let mut invalid = use_signal(|| false);
 
     use_effect(use_reactive(
         (&param.value, &state),
         move |(value, state)| {
-            if state != Some(ParamWriteState::Pending) {
+            // Do not overwrite an in-progress edit, and keep the attempted text
+            // visible after a failed write so it can be corrected.
+            if !matches!(
+                state,
+                Some(ParamWriteState::Pending | ParamWriteState::Failed)
+            ) && !*dirty.peek()
+            {
                 draft.set(format_value(value));
+            }
+
+            if state != Some(ParamWriteState::Failed) {
+                invalid.set(false);
             }
         },
     ));
 
-    let row_class = if state == Some(ParamWriteState::Failed) {
+    let failed = state == Some(ParamWriteState::Failed) && !dirty();
+    let row_class = if failed {
         "list-row param-row failed"
     } else {
         "list-row param-row"
+    };
+    let input_class = if invalid() {
+        "input param-input invalid"
+    } else {
+        "input param-input"
     };
 
     rsx! {
@@ -338,18 +356,31 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
             span { class: "param-name", "{param.name}" }
             span { class: "param-value-edit",
                 input {
-                    class: "input param-input",
+                    class: input_class,
                     r#type: "text",
                     value: "{draft}",
                     spellcheck: "false",
                     readonly: pending,
-                    oninput: move |event| draft.set(event.value()),
+                    aria_label: "{param.name}",
+                    oninput: move |event| {
+                        draft.set(event.value());
+                        dirty.set(true);
+                        invalid.set(false);
+                    },
                     onkeydown: {
                         let shell = shell.clone();
                         let name = param.name.clone();
                         move |event| {
-                            if !pending && event.key() == Key::Named(NamedKey::Enter) {
-                                dispatch_param(&shell, &name, &draft());
+                            if !pending
+                                && dirty()
+                                && event.key() == Key::Named(NamedKey::Enter)
+                            {
+                                let accepted = dispatch_param(&shell, &name, &draft());
+                                invalid.set(!accepted);
+
+                                if accepted {
+                                    dirty.set(false);
+                                }
                             }
                         }
                     },
@@ -357,17 +388,22 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
                         let shell = shell.clone();
                         let name = param.name.clone();
                         move |_| {
-                            if !pending {
-                                dispatch_param(&shell, &name, &draft());
+                            if !pending && dirty() {
+                                let accepted = dispatch_param(&shell, &name, &draft());
+                                invalid.set(!accepted);
+
+                                if accepted {
+                                    dirty.set(false);
+                                }
                             }
                         }
                     },
                 }
                 if pending {
                     span { class: "param-state pending", title: "Waiting for vehicle confirmation", "…" }
-                } else if state == Some(ParamWriteState::Confirmed) {
+                } else if state == Some(ParamWriteState::Confirmed) && !dirty() {
                     span { class: "param-state confirmed", title: "Vehicle confirmed the new value", "✓" }
-                } else if state == Some(ParamWriteState::Failed) {
+                } else if state == Some(ParamWriteState::Failed) && !dirty() {
                     span { class: "param-state failed", title: "Vehicle did not report the new value", "✕" }
                 }
                 span { class: "muted", "{param.value_type}" }
@@ -376,7 +412,7 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
     }
 }
 
-fn dispatch_param(shell: &Shell, name: &str, raw: &str) {
+fn dispatch_param(shell: &Shell, name: &str, raw: &str) -> bool {
     if let Ok(value) = raw.trim().parse::<f32>()
         && value.is_finite()
     {
@@ -384,5 +420,8 @@ fn dispatch_param(shell: &Shell, name: &str, raw: &str) {
             name: name.to_owned(),
             value,
         }));
+        true
+    } else {
+        false
     }
 }

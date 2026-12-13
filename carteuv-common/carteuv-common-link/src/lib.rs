@@ -4,6 +4,6 @@ mod link;
 mod messages;
 pub mod mission;
 pub mod params;
-mod text;
+pub mod text;
 
 pub use link::{LinkManager, normalize_url};

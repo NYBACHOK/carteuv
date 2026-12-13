@@ -249,6 +249,9 @@ impl crux_core::App for CarteuvApp {
                 }
 
                 UiEvent::RequestParams => {
+                    model.params.clear();
+                    model.param_writes.clear();
+                    model.refresh_param_groups();
                     let command: Command<Effect, Event> =
                         Command::notify_shell(RequestParamsOperation).into();
                     commands.push(command);
@@ -258,7 +261,8 @@ impl crux_core::App for CarteuvApp {
                     model.refresh_param_groups();
                 }
                 UiEvent::SetParam { name, value } => {
-                    if value.is_finite()
+                    if model.connection.phase == LinkPhase::Connected
+                        && value.is_finite()
                         && let Some(param) = model.params.get(&name)
                     {
                         let request_id = model.next_param_request_id;
@@ -506,10 +510,19 @@ impl crux_core::App for CarteuvApp {
             }
             Event::Param(param) => {
                 if let Some(write) = model.param_writes.get_mut(&param.name)
-                    && write.state == ParamWriteState::Pending
+                    && write.state != ParamWriteState::Confirmed
                     && param_values_match(param.value, write.requested_value)
                 {
                     write.state = ParamWriteState::Confirmed;
+                }
+
+                if model.param_writes.get(&param.name).is_some_and(|write| {
+                    write.state == ParamWriteState::Confirmed
+                        && !param_values_match(param.value, write.requested_value)
+                }) {
+                    // The value changed again after confirmation; the old badge
+                    // no longer describes what the vehicle reports.
+                    model.param_writes.remove(&param.name);
                 }
 
                 let changed = model.params.get(&param.name).is_none_or(|existing| {
@@ -528,6 +541,13 @@ impl crux_core::App for CarteuvApp {
                     && write.state == ParamWriteState::Pending
                 {
                     write.state = ParamWriteState::Failed;
+                }
+            }
+            Event::ParamWriteSettled { name, request_id } => {
+                if model.param_writes.get(&name).is_some_and(|write| {
+                    write.request_id == request_id && write.state != ParamWriteState::Pending
+                }) {
+                    model.param_writes.remove(&name);
                 }
             }
             Event::MissionItem(item) => {

@@ -112,7 +112,9 @@ impl Operation for VideoStopOperation {
 /// * `FetchTiles` reports through [`Event::TilesLoaded`](crate::Event::TilesLoaded).
 /// * `SetParam` reports through [`Event::Param`](crate::Event::Param) on
 ///   confirmation, or [`Event::ParamWriteTimeout`](crate::Event::ParamWriteTimeout)
-///   when no matching value arrives.
+///   when no matching value arrives. The shell later sends
+///   [`Event::ParamWriteSettled`](crate::Event::ParamWriteSettled) to clear the
+///   resolved indicator.
 /// * `Render`, `RequestParams`, `SetForwarding`, `ArmDisarm` and `SetMode` are
 ///   best-effort actions.
 #[crux_core::macros::effect]

@@ -37,7 +37,7 @@ use mavlink::{
 };
 use tokio::time;
 
-use carteuv_common_link::mission::count_message;
+use carteuv_common_link::{mission::count_message, text::char_array as char_array_string};
 
 const SYSTEM_ID: u8 = 1;
 const COMPONENT_ID: u8 = 1;
@@ -544,11 +544,4 @@ fn char_array<const N: usize>(text: &str) -> CharArray<N> {
 
     bytes[..bytes_to_copy].copy_from_slice(&text.as_bytes()[..bytes_to_copy]);
     CharArray::new(bytes)
-}
-
-fn char_array_string<const N: usize>(value: &CharArray<N>) -> String {
-    let mut text = String::from_utf8_lossy(value.as_slice()).into_owned();
-    let trimmed_len = text.trim_end_matches('\0').trim_end().len();
-    text.truncate(trimmed_len);
-    text
 }

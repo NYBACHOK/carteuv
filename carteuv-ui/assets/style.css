@@ -874,6 +874,9 @@ textarea {
   color: #e2e8f0;
   font-family: monospace;
 }
+.param-row {
+  align-items: center;
+}
 .param-row.failed {
   background: #2a1114;
 }
@@ -895,6 +898,9 @@ textarea {
   font-family: monospace;
   font-size: 10px;
   text-align: right;
+}
+.param-input.invalid {
+  border-color: #f87171;
 }
 .param-state {
   width: 10px;

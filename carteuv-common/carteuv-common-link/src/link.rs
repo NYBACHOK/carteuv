@@ -427,6 +427,15 @@ impl LinkManager {
             return;
         };
 
+        let name = name.trim();
+        if name.is_empty() || !name.is_ascii() || name.len() > 16 {
+            tracing::warn!(
+                name,
+                "refusing to set MAVLink parameter with an invalid name"
+            );
+            return;
+        }
+
         let message = MavMessage::PARAM_SET(PARAM_SET_DATA {
             target_system: self.system_id.load(Ordering::Relaxed),
             target_component: self.component_id.load(Ordering::Relaxed),
@@ -1126,6 +1135,10 @@ fn battery_info(data: &BATTERY_STATUS_DATA) -> Option<BatteryInfo> {
 }
 
 fn param_type(value_type: &str) -> MavParamType {
+    let value_type = value_type
+        .strip_prefix("MAV_PARAM_TYPE_")
+        .unwrap_or(value_type);
+
     match value_type {
         "UINT8" => MavParamType::MAV_PARAM_TYPE_UINT8,
         "INT8" => MavParamType::MAV_PARAM_TYPE_INT8,
@@ -1136,7 +1149,14 @@ fn param_type(value_type: &str) -> MavParamType {
         "UINT64" => MavParamType::MAV_PARAM_TYPE_UINT64,
         "INT64" => MavParamType::MAV_PARAM_TYPE_INT64,
         "REAL64" => MavParamType::MAV_PARAM_TYPE_REAL64,
-        _ => MavParamType::MAV_PARAM_TYPE_REAL32,
+        "REAL32" => MavParamType::MAV_PARAM_TYPE_REAL32,
+        other => {
+            tracing::warn!(
+                value_type = other,
+                "unknown MAVLink parameter type; falling back to REAL32"
+            );
+            MavParamType::MAV_PARAM_TYPE_REAL32
+        }
     }
 }
 

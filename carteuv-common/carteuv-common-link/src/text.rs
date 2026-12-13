@@ -2,7 +2,8 @@
 
 use mavlink::types::CharArray;
 
-pub(crate) fn char_array<const N: usize>(value: &CharArray<N>) -> String {
+#[must_use]
+pub fn char_array<const N: usize>(value: &CharArray<N>) -> String {
     let mut text = String::from_utf8_lossy(value.as_slice()).into_owned();
     let trimmed_len = text.trim_end_matches('\0').trim_end().len();
     text.truncate(trimmed_len);

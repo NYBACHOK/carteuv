@@ -32,6 +32,8 @@ pub enum Event {
     Param(ParamValue),
     /// The vehicle did not confirm a parameter write in time.
     ParamWriteTimeout { name: String, request_id: u64 },
+    /// A resolved parameter write indicator can be cleared.
+    ParamWriteSettled { name: String, request_id: u64 },
     /// One mission item received from the vehicle.
     MissionItem(MissionItem),
     /// The mission download restarted; discard any previously shown items.
