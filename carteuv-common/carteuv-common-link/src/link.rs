@@ -36,6 +36,7 @@ use tokio::{
     sync::{
         Mutex,
         mpsc::{self, error::TrySendError},
+        oneshot,
     },
     task::JoinHandle,
     time::{self, Instant},
@@ -48,6 +49,7 @@ use crate::{
 
 const RECOVERY_DELAY: Duration = Duration::from_millis(500);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const PARAM_CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_RECV_ERRORS: u32 = 10;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
@@ -192,6 +194,49 @@ async fn forward_loop(mut rx: mpsc::Receiver<ForwardCommand>, tx: mpsc::Sender<F
     }
 }
 
+#[derive(Default)]
+struct ParamAcks {
+    waiters: Mutex<Vec<ParamWaiter>>,
+}
+
+struct ParamWaiter {
+    name: String,
+    value: f32,
+    sender: Option<oneshot::Sender<()>>,
+}
+
+impl ParamAcks {
+    async fn register(&self, name: &str, value: f32, sender: oneshot::Sender<()>) {
+        self.waiters.lock().await.push(ParamWaiter {
+            name: name.to_owned(),
+            value,
+            sender: Some(sender),
+        });
+    }
+
+    async fn notify(&self, name: &str, value: f32) {
+        let mut waiters = self.waiters.lock().await;
+        let scale = value.abs().max(1.0);
+
+        waiters.retain_mut(|waiter| {
+            let matches = waiter.name == name && (waiter.value - value).abs() <= 1e-6 * scale;
+
+            if matches && let Some(sender) = waiter.sender.take() {
+                let _ = sender.send(());
+            }
+
+            !matches
+        });
+    }
+
+    async fn forget(&self, name: &str, value: f32) {
+        self.waiters
+            .lock()
+            .await
+            .retain(|waiter| waiter.name != name || waiter.value.to_bits() != value.to_bits());
+    }
+}
+
 struct ActiveLink {
     connection: MavConnection,
     tasks: Vec<JoinHandle<()>>,
@@ -224,6 +269,7 @@ pub struct LinkManager {
     system_id: Arc<AtomicU8>,
     component_id: Arc<AtomicU8>,
     sequence: Arc<AtomicU8>,
+    param_acks: Arc<ParamAcks>,
 }
 
 impl Clone for LinkManager {
@@ -238,6 +284,7 @@ impl Clone for LinkManager {
             system_id: Arc::clone(&self.system_id),
             component_id: Arc::clone(&self.component_id),
             sequence: Arc::clone(&self.sequence),
+            param_acks: Arc::clone(&self.param_acks),
         }
     }
 }
@@ -257,6 +304,7 @@ impl LinkManager {
             system_id: Arc::new(AtomicU8::new(1)),
             component_id: Arc::new(AtomicU8::new(1)),
             sequence: Arc::new(AtomicU8::new(0)),
+            param_acks: Arc::new(ParamAcks::default()),
         }
     }
 
@@ -313,6 +361,7 @@ impl LinkManager {
         let reader_connected = Arc::clone(&connected);
         let reader_sequence = Arc::clone(&self.sequence);
         let reader_active = Arc::clone(&self.active);
+        let reader_param_acks = Arc::clone(&self.param_acks);
         let reader_url = url;
 
         let reader = self.handle.spawn(async move {
@@ -326,6 +375,7 @@ impl LinkManager {
                 component_id,
                 reader_sequence,
                 reader_active,
+                reader_param_acks,
                 reader_alive,
                 reader_url,
                 started,
@@ -418,13 +468,13 @@ impl LinkManager {
         }
     }
 
-    pub async fn set_param(&self, name: &str, value: f32, value_type: &str) {
+    pub async fn set_param(&self, name: &str, value: f32, value_type: &str) -> bool {
         let connection = {
             let active = self.active.lock().await;
             active.as_ref().map(|active| Arc::clone(&active.connection))
         };
         let Some(connection) = connection else {
-            return;
+            return false;
         };
 
         let name = name.trim();
@@ -433,7 +483,7 @@ impl LinkManager {
                 name,
                 "refusing to set MAVLink parameter with an invalid name"
             );
-            return;
+            return false;
         }
 
         let message = MavMessage::PARAM_SET(PARAM_SET_DATA {
@@ -444,12 +494,27 @@ impl LinkManager {
             param_type: param_type(value_type),
         });
         let header = gcs_header(&self.sequence);
+        let (sender, receiver) = oneshot::channel();
+        self.param_acks.register(name, value, sender).await;
 
         tracing::debug!(name, value, "setting MAVLink parameter");
 
         if let Err(error) = connection.send(&header, &message).await {
             tracing::warn!(error = ?error, name, "failed to set MAVLink parameter");
+            self.param_acks.forget(name, value).await;
+            return false;
         }
+
+        let confirmed = matches!(
+            time::timeout(PARAM_CONFIRM_TIMEOUT, receiver).await,
+            Ok(Ok(()))
+        );
+
+        if !confirmed {
+            self.param_acks.forget(name, value).await;
+        }
+
+        confirmed
     }
 
     pub async fn set_armed(&self, arm: bool) {
@@ -584,6 +649,7 @@ async fn read_loop(
     component_id: Arc<AtomicU8>,
     sequence: Arc<AtomicU8>,
     active: Arc<Mutex<Option<ActiveLink>>>,
+    param_acks: Arc<ParamAcks>,
     alive: Arc<AtomicBool>,
     url: String,
     started: Instant,
@@ -613,6 +679,12 @@ async fn read_loop(
                 let vehicle_system = u8::try_from(header.system_id).unwrap_or(0);
                 consecutive_errors = 0;
                 counters.record(encoded_size(&mut encode_buffer, header, message.as_ref()));
+
+                if let MavMessage::PARAM_VALUE(data) = message.as_ref()
+                    && let Some(param) = crate::params::parse_param_value(data)
+                {
+                    param_acks.notify(&param.name, param.value).await;
+                }
 
                 if let MavMessage::HEARTBEAT(data) = message.as_ref()
                     && is_autopilot_heartbeat(data)

@@ -497,7 +497,6 @@ pub struct ParamWrite {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParamWriteView {
-    pub requested_value: f32,
     pub state: ParamWriteState,
 }
 

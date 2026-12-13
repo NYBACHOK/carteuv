@@ -6,7 +6,7 @@ use carteuv_core::{
 };
 use dioxus::prelude::*;
 
-use carteuv_ui_common::{format_value, severity_class};
+use carteuv_ui_common::severity_class;
 use carteuv_ui_icons as icons;
 
 #[component]
@@ -275,6 +275,8 @@ fn messages_body(vm: &ViewModel) -> Element {
 }
 
 fn params_body(vm: &ViewModel, shell: &Shell) -> Element {
+    let writable = vm.connection.phase == LinkPhase::Connected;
+
     rsx! {
         if vm.param_count == 0 {
             div { class: "empty",
@@ -303,6 +305,7 @@ fn params_body(vm: &ViewModel, shell: &Shell) -> Element {
                             key: "{param.name}",
                             param: param.clone(),
                             write: vm.param_writes.get(&param.name).copied(),
+                            writable,
                         }
                     }
                 }
@@ -312,11 +315,11 @@ fn params_body(vm: &ViewModel, shell: &Shell) -> Element {
 }
 
 #[component]
-fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
+fn ParamRow(param: ParamValue, write: Option<ParamWriteView>, writable: bool) -> Element {
     let shell = use_context::<Shell>();
     let state = write.map(|write| write.state);
     let pending = state == Some(ParamWriteState::Pending);
-    let mut draft = use_signal(|| format_value(param.value));
+    let mut draft = use_signal(|| param.value.to_string());
     let mut dirty = use_signal(|| false);
     let mut invalid = use_signal(|| false);
 
@@ -330,11 +333,7 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
                 Some(ParamWriteState::Pending | ParamWriteState::Failed)
             ) && !*dirty.peek()
             {
-                draft.set(format_value(value));
-            }
-
-            if state != Some(ParamWriteState::Failed) {
-                invalid.set(false);
+                draft.set(value.to_string());
             }
         },
     ));
@@ -360,7 +359,7 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
                     r#type: "text",
                     value: "{draft}",
                     spellcheck: "false",
-                    readonly: pending,
+                    readonly: pending || !writable,
                     aria_label: "{param.name}",
                     oninput: move |event| {
                         draft.set(event.value());
@@ -370,16 +369,24 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
                     onkeydown: {
                         let shell = shell.clone();
                         let name = param.name.clone();
+                        let current = param.value;
                         move |event| {
-                            if !pending
+                            if writable
+                                && !pending
                                 && dirty()
                                 && event.key() == Key::Named(NamedKey::Enter)
                             {
-                                let accepted = dispatch_param(&shell, &name, &draft());
-                                invalid.set(!accepted);
-
-                                if accepted {
-                                    dirty.set(false);
+                                match dispatch_param(&shell, &name, &draft(), current) {
+                                    ParamSubmit::Accepted => {
+                                        invalid.set(false);
+                                        dirty.set(false);
+                                    }
+                                    ParamSubmit::Unchanged => {
+                                        invalid.set(false);
+                                        dirty.set(false);
+                                        draft.set(current.to_string());
+                                    }
+                                    ParamSubmit::Invalid => invalid.set(true),
                                 }
                             }
                         }
@@ -387,13 +394,20 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
                     onblur: {
                         let shell = shell.clone();
                         let name = param.name.clone();
+                        let current = param.value;
                         move |_| {
-                            if !pending && dirty() {
-                                let accepted = dispatch_param(&shell, &name, &draft());
-                                invalid.set(!accepted);
-
-                                if accepted {
-                                    dirty.set(false);
+                            if writable && !pending && dirty() {
+                                match dispatch_param(&shell, &name, &draft(), current) {
+                                    ParamSubmit::Accepted => {
+                                        invalid.set(false);
+                                        dirty.set(false);
+                                    }
+                                    ParamSubmit::Unchanged => {
+                                        invalid.set(false);
+                                        dirty.set(false);
+                                        draft.set(current.to_string());
+                                    }
+                                    ParamSubmit::Invalid => invalid.set(true),
                                 }
                             }
                         }
@@ -412,16 +426,28 @@ fn ParamRow(param: ParamValue, write: Option<ParamWriteView>) -> Element {
     }
 }
 
-fn dispatch_param(shell: &Shell, name: &str, raw: &str) -> bool {
-    if let Ok(value) = raw.trim().parse::<f32>()
-        && value.is_finite()
-    {
-        shell.dispatch(Event::Ui(UiEvent::SetParam {
-            name: name.to_owned(),
-            value,
-        }));
-        true
-    } else {
-        false
+enum ParamSubmit {
+    Accepted,
+    Unchanged,
+    Invalid,
+}
+
+fn dispatch_param(shell: &Shell, name: &str, raw: &str, current: f32) -> ParamSubmit {
+    let Ok(value) = raw.trim().parse::<f32>() else {
+        return ParamSubmit::Invalid;
+    };
+
+    if !value.is_finite() {
+        return ParamSubmit::Invalid;
     }
+
+    if value.to_bits() == current.to_bits() {
+        return ParamSubmit::Unchanged;
+    }
+
+    shell.dispatch(Event::Ui(UiEvent::SetParam {
+        name: name.to_owned(),
+        value,
+    }));
+    ParamSubmit::Accepted
 }

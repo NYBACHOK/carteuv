@@ -123,6 +123,7 @@ async fn main() -> anyhow::Result<()> {
 
                     let Some(index) = SIM_PARAMS.iter().position(|(param, _)| *param == name)
                     else {
+                        tracing::debug!(name, "simulator ignoring PARAM_SET for unknown parameter");
                         continue;
                     };
 
@@ -134,7 +135,8 @@ async fn main() -> anyhow::Result<()> {
                     let message = MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
                         param_id: data.param_id,
                         param_value: data.param_value,
-                        param_type: data.param_type,
+                        param_type:
+                            mavlink::dialects::ardupilotmega::MavParamType::MAV_PARAM_TYPE_REAL32,
                         param_count: SIM_PARAMS.len() as u16,
                         param_index: index as u16,
                     });

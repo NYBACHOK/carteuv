@@ -249,9 +249,12 @@ impl crux_core::App for CarteuvApp {
                 }
 
                 UiEvent::RequestParams => {
-                    model.params.clear();
-                    model.param_writes.clear();
-                    model.refresh_param_groups();
+                    if model.connection.phase == LinkPhase::Connected {
+                        model.params.clear();
+                        model.param_writes.clear();
+                        model.refresh_param_groups();
+                    }
+
                     let command: Command<Effect, Event> =
                         Command::notify_shell(RequestParamsOperation).into();
                     commands.push(command);
@@ -715,15 +718,7 @@ impl crux_core::App for CarteuvApp {
             param_writes: model
                 .param_writes
                 .iter()
-                .map(|(name, write)| {
-                    (
-                        name.clone(),
-                        ParamWriteView {
-                            requested_value: write.requested_value,
-                            state: write.state,
-                        },
-                    )
-                })
+                .map(|(name, write)| (name.clone(), ParamWriteView { state: write.state }))
                 .collect(),
             right: model.right.clone(),
             stats: model.stats,
