@@ -843,12 +843,31 @@ impl Model {
     /// Rebuild the filtered parameter groups after a parameter or the filter
     /// changes, so the view does not regroup the whole set on every update.
     pub(crate) fn refresh_param_groups(&mut self) {
-        let filter = self.param_filter.to_lowercase();
+        let filter = self.param_filter.trim().to_lowercase();
+        let prefixes = filter.contains('&').then(|| {
+            filter
+                .split('&')
+                .map(str::trim)
+                .filter(|term| !term.is_empty())
+                .map(ToOwned::to_owned)
+                .collect::<Vec<_>>()
+        });
         let mut groups = BTreeMap::<String, Vec<ParamValue>>::new();
         let mut count = 0_usize;
 
         for param in self.params.values() {
-            if !filter.is_empty() && !param.name.to_lowercase().contains(&filter) {
+            let name = param.name.to_lowercase();
+            let matches = prefixes.as_ref().map_or_else(
+                || filter.is_empty() || name.contains(&filter),
+                |prefixes| {
+                    prefixes.is_empty()
+                        || prefixes
+                            .iter()
+                            .any(|prefix| name.starts_with(prefix.as_str()))
+                },
+            );
+
+            if !matches {
                 continue;
             }
 

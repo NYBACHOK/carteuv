@@ -196,7 +196,9 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   text fields such as `STATUSTEXT.text` stay text.
 - Parameters are grouped by the first segment before `_`, stripping trailing
   digits (`BATT4_MONITOR` -> `BATT`). Groups with 10 or more parameters start
-  collapsed; the fold state is kept in core UI state.
+  collapsed; the fold state is kept in core UI state. The filter is a
+  case-insensitive substring match; `&` separates multiple prefix terms, so
+  `NAV&GAS` shows parameters starting with `NAV` or `GAS`.
 - Parameter writes send `PARAM_SET` with the original parameter type. The UI is
   not updated optimistically: a write stays pending until a matching
   `PARAM_VALUE` arrives, and becomes failed if no matching value arrives within

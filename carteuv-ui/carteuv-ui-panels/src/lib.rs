@@ -178,7 +178,7 @@ fn pane_controls(view: RightView, vm: &ViewModel, shell: &Shell) -> Element {
                     class: "input filter",
                     r#type: "text",
                     value: "{filter}",
-                    placeholder: "filter parameters",
+                    placeholder: "filter parameters (NAV or NAV&GAS)",
                     oninput: move |event| {
                         shell_filter.dispatch(Event::Ui(UiEvent::ParamFilterChanged(event.value())));
                     }
