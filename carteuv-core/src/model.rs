@@ -849,23 +849,20 @@ impl Model {
                 .split('&')
                 .map(str::trim)
                 .filter(|term| !term.is_empty())
-                .map(ToOwned::to_owned)
                 .collect::<Vec<_>>()
         });
         let mut groups = BTreeMap::<String, Vec<ParamValue>>::new();
         let mut count = 0_usize;
 
         for param in self.params.values() {
-            let name = param.name.to_lowercase();
-            let matches = prefixes.as_ref().map_or_else(
-                || filter.is_empty() || name.contains(&filter),
-                |prefixes| {
-                    prefixes.is_empty()
-                        || prefixes
-                            .iter()
-                            .any(|prefix| name.starts_with(prefix.as_str()))
-                },
-            );
+            let matches = match &prefixes {
+                Some(prefixes) => {
+                    let name = param.name.to_lowercase();
+                    prefixes.is_empty() || prefixes.iter().any(|prefix| name.starts_with(prefix))
+                }
+                None if filter.is_empty() => true,
+                None => param.name.to_lowercase().contains(filter.as_str()),
+            };
 
             if !matches {
                 continue;
