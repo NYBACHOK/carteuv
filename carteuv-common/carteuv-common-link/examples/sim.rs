@@ -3,6 +3,10 @@
 //! Run `cargo run -p carteuv-common-link --example sim` and then start `CarteUV`.
 //! The example broadcasts to `udpout:127.0.0.1:14550` and follows a short
 //! circular path around Kyiv.
+//!
+//! Only one simulator instance can publish to a given UDP port: a TCP listener
+//! on the same port acts as a cross-platform instance lock. Two simulators send
+//! interleaved positions, which makes the vehicle marker and trails jump.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -20,6 +24,7 @@ use std::{
     time::Duration,
 };
 
+use anyhow::Context as _;
 use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
@@ -51,8 +56,25 @@ const MISSION: [(f64, f64, f32); 5] = [
 #[allow(clippy::too_many_lines)]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let port = std::env::var("CARTEUV_SIM_PORT").unwrap_or_else(|_| "14550".to_owned());
+    let port: u16 = match std::env::var("CARTEUV_SIM_PORT") {
+        Ok(value) => value
+            .parse()
+            .with_context(|| format!("invalid CARTEUV_SIM_PORT value: {value}"))?,
+        Err(_) => 14550,
+    };
     let url = format!("udpout:127.0.0.1:{port}");
+
+    // TCP and UDP ports are separate namespaces. Holding a TCP listener on the
+    // same port gives us a cross-platform lock that is released automatically
+    // if the process exits or crashes.
+    let _instance_lock = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .with_context(|| {
+            format!(
+                "another CarteUV simulator is already using port {port}; stop it before starting another"
+            )
+        })?;
+
     let connection = Arc::new(mavlink::connect_async::<MavMessage>(&url).await?);
     let armed = Arc::new(AtomicBool::new(true));
     let custom_mode = Arc::new(AtomicU32::new(3));

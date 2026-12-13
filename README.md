@@ -70,7 +70,7 @@ Run the local MAVLink simulator in another terminal:
 cargo run -p carteuv-common-link --example sim
 ```
 
-The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text, parameters and a short mission on `udpout:127.0.0.1:14550`. It also starts two local video test streams on UDP ports `5600` (H.264) and `5601` (H.265), and responds to arm/disarm, flight-mode commands and mission requests. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local MAVLink port, `CARTEUV_SIM_VIDEO_PORT` to move the video streams, or `CARTEUV_SIM_VIDEO=0` to skip them.
+The simulator publishes heartbeats, position, GPS1/GPS2, home, attitude, status text, parameters and a short mission on `udpout:127.0.0.1:14550`. It also starts two local video test streams on UDP ports `5600` (H.264) and `5601` (H.265), and responds to arm/disarm, flight-mode commands and mission requests. CarteUV should detect and connect to it automatically. Set `CARTEUV_SIM_PORT` to use another local MAVLink port, `CARTEUV_SIM_VIDEO_PORT` to move the video streams, or `CARTEUV_SIM_VIDEO=0` to skip them. Run only one simulator per port; a second instance is rejected because duplicate streams interleave positions and make the vehicle marker and trails jump.
 
 For an explicit connection without port scanning, set:
 

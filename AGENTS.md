@@ -133,7 +133,9 @@ cargo run
 The simulator publishes on `udpout:127.0.0.1:14550`; the app auto-scans and
 connects. Set `CARTEUV_SIM_PORT` to use another local UDP port. Set
 `CARTEUV_CONNECTION=udpin:0.0.0.0:<port>` to start with an explicit connection
-and skip scanning; `CARTEUV_NO_AUTOSCAN=1` only skips the scan.
+and skip scanning; `CARTEUV_NO_AUTOSCAN=1` only skips the scan. Run only one
+simulator per port: the second instance is rejected, because duplicate streams
+interleave positions and make the vehicle marker and trails jump.
 
 ## Important implementation details
 
