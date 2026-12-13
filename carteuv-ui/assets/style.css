@@ -21,9 +21,11 @@ textarea {
   font-family: inherit;
 }
 .app {
-  width: 100%;
-  height: 100%;
-  min-height: 100%;
+  /* Dioxus' root does not propagate a height, so percentage sizing would
+     collapse the shell to its content height. Pin it to the viewport. */
+  width: 100vw;
+  height: 100vh;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
   background: #0b0e14;

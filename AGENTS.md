@@ -230,5 +230,8 @@ via `include_str!("../assets/style.css")`.
 - The shell owns its own Tokio runtime; UI futures only await watch-channel
   changes.
 - Avoid adding I/O or network calls to the core; add an effect instead.
+- The root `.app` must stay viewport-sized (`100vw`/`100vh`). The Dioxus root
+  does not propagate a height, so percentage sizing collapses the shell to its
+  content height and the layout grows as messages arrive.
 - The `webview` build needs WebKitGTK/JavaScriptCore development packages.
 - Keep the README honest about the project's personal, AI-generated nature.
