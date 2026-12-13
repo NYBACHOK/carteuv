@@ -651,7 +651,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-common-link"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "carteuv-core",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-common-scan"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-core",
  "tokio",
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-common-shell"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-common-link",
  "carteuv-common-scan",
@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-common-storage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "carteuv-core",
@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-common-tiles"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -714,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-common-video"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -728,14 +728,14 @@ dependencies = [
 
 [[package]]
 name = "carteuv-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crux_core",
 ]
 
 [[package]]
 name = "carteuv-ui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-common-shell",
  "carteuv-core",
@@ -750,18 +750,18 @@ dependencies = [
 
 [[package]]
 name = "carteuv-ui-common"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-core",
 ]
 
 [[package]]
 name = "carteuv-ui-icons"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "carteuv-ui-map"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-common-shell",
  "carteuv-core",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-ui-panels"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-common-shell",
  "carteuv-core",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "carteuv-ui-video"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "carteuv-common-shell",
  "carteuv-core",
