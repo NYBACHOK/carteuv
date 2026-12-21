@@ -13,8 +13,9 @@ use tokio::{net::UdpSocket, task::JoinSet, time::Instant};
 // enough to catch at least one frame for detection.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(2);
 const CANDIDATE_PORTS: &[u16] = &[
-    14540, 14541, 14542, 14543, 14544, 14545, 14546, 14547, 14548, 14549, 14550, 14551, 14552,
-    14553, 14554, 14555, 14556, 14557, 14558, 14559, 14560, 14565, 14570, 14580, 14590,
+    14440, 14441, 14540, 14541, 14542, 14543, 14544, 14545, 14546, 14547, 14548, 14549, 14550,
+    14551, 14552, 14553, 14554, 14555, 14556, 14557, 14558, 14559, 14560, 14565, 14570, 14580,
+    14590,
 ];
 
 pub async fn scan_ports() -> ScanResult {
