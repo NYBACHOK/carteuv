@@ -162,7 +162,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 ## Notes and limitations
 
 - Only UDP is used by the UI right now. The connection string still accepts other transports supported by the `mavlink` crate.
-- A connection is confirmed as `connected` only after the first autopilot heartbeat. If no autopilot heartbeat arrives for 10 seconds, the UI returns to `disconnected`.
+- A connection is confirmed as `connected` only after the first autopilot heartbeat. If no autopilot heartbeat arrives for 10 seconds, the UI returns to `disconnected`. The link latches the first autopilot system/component pair per connection (preferring component 1) so additional heartbeat senders on the same stream cannot retarget the vehicle or repeatedly clear and re-request parameters.
 - Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded.
 - The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.

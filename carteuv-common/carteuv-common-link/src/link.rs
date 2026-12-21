@@ -659,6 +659,7 @@ async fn read_loop(
     let mut consecutive_errors = 0_u32;
     let mut mission = MissionState::default();
     let mut mission_target = None::<(u8, u8)>;
+    let mut vehicle_target = None::<(u8, u8)>;
     let mut encode_buffer = Vec::with_capacity(300);
 
     loop {
@@ -686,48 +687,76 @@ async fn read_loop(
                     param_acks.notify(&param.name, param.value).await;
                 }
 
+                let mut accept_heartbeat = true;
+
                 if let MavMessage::HEARTBEAT(data) = message.as_ref()
                     && is_autopilot_heartbeat(data)
                 {
-                    let previous_system = system_id.load(Ordering::Relaxed);
-                    let previous_component = component_id.load(Ordering::Relaxed);
-                    let target_changed = previous_system != vehicle_system
-                        || previous_component != header.component_id;
+                    let candidate = (vehicle_system, header.component_id);
+                    accept_heartbeat = match vehicle_target {
+                        None => {
+                            vehicle_target = Some(candidate);
+                            true
+                        }
+                        Some(current) if current == candidate => true,
+                        // Prefer the autopilot component if a peripheral
+                        // advertised an autopilot heartbeat first.
+                        Some((current_system, current_component))
+                            if current_system == candidate.0
+                                && current_component != 1
+                                && candidate.1 == 1 =>
+                        {
+                            vehicle_target = Some(candidate);
+                            true
+                        }
+                        Some(_) => false,
+                    };
 
-                    system_id.store(vehicle_system, Ordering::Relaxed);
-                    component_id.store(header.component_id, Ordering::Relaxed);
-                    mission_target = Some((vehicle_system, header.component_id));
+                    if accept_heartbeat {
+                        let previous_system = system_id.load(Ordering::Relaxed);
+                        let previous_component = component_id.load(Ordering::Relaxed);
+                        let target_changed = previous_system != vehicle_system
+                            || previous_component != header.component_id;
 
-                    let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                    last_heartbeat_ms.store(now, Ordering::Relaxed);
+                        system_id.store(vehicle_system, Ordering::Relaxed);
+                        component_id.store(header.component_id, Ordering::Relaxed);
+                        mission_target = Some((vehicle_system, header.component_id));
 
-                    let first_connection = !connected.swap(true, Ordering::Relaxed);
+                        let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        last_heartbeat_ms.store(now, Ordering::Relaxed);
 
-                    if first_connection {
-                        let _ = events
-                            .send(Event::Link(LinkEvent::Connected {
-                                url: url.clone(),
-                                system_id: vehicle_system,
-                                component_id: header.component_id,
-                            }))
+                        let first_connection = !connected.swap(true, Ordering::Relaxed);
+
+                        if first_connection {
+                            let _ = events
+                                .send(Event::Link(LinkEvent::Connected {
+                                    url: url.clone(),
+                                    system_id: vehicle_system,
+                                    component_id: header.component_id,
+                                }))
+                                .await;
+                        }
+
+                        if first_connection || target_changed {
+                            mission.expect_list();
+                            send_gcs_message(
+                                &connection,
+                                &sequence,
+                                crate::mission::request_list_message(
+                                    vehicle_system,
+                                    header.component_id,
+                                ),
+                            )
                             .await;
-                    }
-
-                    if first_connection || target_changed {
-                        mission.expect_list();
-                        send_gcs_message(
-                            &connection,
-                            &sequence,
-                            crate::mission::request_list_message(
-                                vehicle_system,
-                                header.component_id,
-                            ),
-                        )
-                        .await;
+                        }
                     }
                 }
 
                 for event in decode_message(header, message.as_ref()) {
+                    if !accept_heartbeat && matches!(&event, Event::Heartbeat(_)) {
+                        continue;
+                    }
+
                     match events.try_send(event) {
                         Ok(()) => {}
                         Err(TrySendError::Full(_)) => {

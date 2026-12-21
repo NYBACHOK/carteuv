@@ -189,7 +189,10 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   optimistically.
 - Only autopilot heartbeats update the vehicle/mode state and target ids;
   gimbal/camera/GCS heartbeats are still visible in the inspector but do not
-  replace the vehicle or redirect commands.
+  replace the vehicle or redirect commands. For each connection the link
+  latches the first autopilot `(system, component)` pair (preferring component
+  1 if it appears after another autopilot-like component); other heartbeats do
+  not retarget the vehicle or clear/re-request parameters.
 - `BATTERY_STATUS` updates are kept per battery id; batteries with no valid
   cell voltages are removed. Batteries are cleared on disconnect.
 - Inspector fields are extracted from serde message data into name/value rows;
