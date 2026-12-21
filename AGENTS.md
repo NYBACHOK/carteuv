@@ -192,7 +192,8 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   replace the vehicle or redirect commands. For each connection the link
   latches the first autopilot `(system, component)` pair (preferring component
   1 if it appears after another autopilot-like component); other heartbeats do
-  not retarget the vehicle or clear/re-request parameters.
+  not retarget the vehicle or clear/re-request parameters. The target is
+  re-latched if the accepted autopilot stops heartbeating for 3 seconds.
 - `BATTERY_STATUS` updates are kept per battery id; batteries with no valid
   cell voltages are removed. Batteries are cleared on disconnect.
 - Inspector fields are extracted from serde message data into name/value rows;

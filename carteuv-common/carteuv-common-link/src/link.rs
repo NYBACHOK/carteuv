@@ -59,6 +59,8 @@ const MISSION_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 const MISSION_REQUEST_ATTEMPTS: u8 = 3;
 const GCS_SYSTEM_ID: u32 = 255;
 const GCS_COMPONENT_ID: u8 = 190;
+const AUTOPILOT_COMPONENT_ID: u8 = 1;
+const TARGET_FAILOVER_MS: u64 = 3_000;
 const FORWARD_QUEUE_CAPACITY: usize = 256;
 
 type MavConnection = Arc<AsyncConnection<MavMessage>>;
@@ -693,6 +695,11 @@ async fn read_loop(
                     && is_autopilot_heartbeat(data)
                 {
                     let candidate = (vehicle_system, header.component_id);
+                    let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let target_silent = now
+                        .saturating_sub(last_heartbeat_ms.load(Ordering::Relaxed))
+                        >= TARGET_FAILOVER_MS;
+
                     accept_heartbeat = match vehicle_target {
                         None => {
                             vehicle_target = Some(candidate);
@@ -703,9 +710,13 @@ async fn read_loop(
                         // advertised an autopilot heartbeat first.
                         Some((current_system, current_component))
                             if current_system == candidate.0
-                                && current_component != 1
-                                && candidate.1 == 1 =>
+                                && current_component != AUTOPILOT_COMPONENT_ID
+                                && candidate.1 == AUTOPILOT_COMPONENT_ID =>
                         {
+                            vehicle_target = Some(candidate);
+                            true
+                        }
+                        Some(_) if target_silent => {
                             vehicle_target = Some(candidate);
                             true
                         }
@@ -722,7 +733,6 @@ async fn read_loop(
                         component_id.store(header.component_id, Ordering::Relaxed);
                         mission_target = Some((vehicle_system, header.component_id));
 
-                        let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                         last_heartbeat_ms.store(now, Ordering::Relaxed);
 
                         let first_connection = !connected.swap(true, Ordering::Relaxed);
