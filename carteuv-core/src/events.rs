@@ -5,9 +5,9 @@
 //! logic testable and independent from the transport.
 
 use crate::model::{
-    BatteryInfo, GeoPoint, GpsSample, MainPane, MapSource, MessageSample, MissionItem, ParamValue,
-    PositionSample, RightView, ScanResult, Stats, StatusText, TileData, TileKey, VehicleInfo,
-    VideoChannel, VideoFrame,
+    AppOptions, BatteryInfo, GeoPoint, GpsSample, MainPane, MapSource, MessageSample, MissionItem,
+    ParamValue, PositionSample, RightView, ScanResult, Stats, StatusText, TileData, TileKey,
+    VehicleInfo, VideoChannel, VideoFrame,
 };
 
 #[derive(Debug, Clone)]
@@ -50,6 +50,10 @@ pub enum Event {
         channel: VideoChannel,
         entries: Vec<String>,
     },
+    /// Recent forwarding targets for quick reuse.
+    ForwardHistory(Vec<String>),
+    /// Application options loaded from persistent storage.
+    OptionsLoaded(AppOptions),
     /// Vehicle heartbeat information.
     Heartbeat(VehicleInfo),
     /// Latest state for one battery, or `None` when the battery is missing.
@@ -104,6 +108,8 @@ pub enum UiEvent {
     ProxyInputChanged(String),
     ProxyAdd,
     ProxyRemove(String),
+    ProxyHistoryToggle,
+    ProxyHistorySelect(String),
 
     SetArmed { arm: bool },
     ToggleModeMenu,
@@ -122,6 +128,7 @@ pub enum UiEvent {
 
     RightSelectTop(RightView),
     RightSelectBottom(RightView),
+    FontSizeChanged(f32),
 
     MainSelect(MainPane),
     VideoSelectChannel(VideoChannel),

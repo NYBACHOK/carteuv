@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
 use carteuv_common_shell::Shell;
-use carteuv_core::{Event, LinkPhase, MainPane, UiEvent, ViewModel, flight_modes_for};
-use dioxus::prelude::*;
+use carteuv_core::{
+    DEFAULT_FONT_SIZE, Event, LinkPhase, MAX_FONT_SIZE, MIN_FONT_SIZE, MainPane, UiEvent,
+    ViewModel, flight_modes_for,
+};
+use dioxus::{html::input_data::MouseButton, prelude::*};
 
 use crate::style::APP_CSS;
 use carteuv_ui_common::{bitrate, bytes, message_rate, phase_class};
@@ -35,10 +38,29 @@ pub fn Carteuv() -> Element {
     });
 
     let vm = view();
+    let right_panel_width = use_signal(|| 470.0_f64);
+    let right_split_ratio = use_signal(|| 0.5_f64);
+    let window_size = carteuv_ui_map::use_window_size();
+    let (window_width, window_height) = window_size();
+    let workspace_height = (window_height - carteuv_ui_map::TOP_BAR_HEIGHT).max(1.0);
+    let max_right_width = (window_width - carteuv_ui_map::LEFT_BAR_WIDTH - 240.0).max(280.0);
+    let right_width = right_panel_width();
+    let font_scale = vm.options.font_size / DEFAULT_FONT_SIZE;
+    let app_style = format!(
+        "--font-7: {:.2}px; --font-8: {:.2}px; --font-9: {:.2}px; --font-10: {:.2}px; --font-11: {:.2}px; --font-12: {:.2}px; --font-13: {:.2}px; --font-28: {:.2}px;",
+        7.0 * font_scale,
+        8.0 * font_scale,
+        9.0 * font_scale,
+        10.0 * font_scale,
+        11.0 * font_scale,
+        12.0 * font_scale,
+        13.0 * font_scale,
+        28.0 * font_scale,
+    );
 
     rsx! {
         style { {APP_CSS} }
-        div { class: "app",
+        div { class: "app", style: "{app_style}",
             TopBar { vm: vm.clone() }
             div { class: "workspace",
                 LeftBar { vm: vm.clone() }
@@ -46,15 +68,21 @@ pub fn Carteuv() -> Element {
                     if !vm.main_view.split && vm.main_view.selected == MainPane::Closed {
                         Branding {}
                     } else if vm.main_view.split {
-                        MapPanel { vm: vm.clone() }
+                        MapPanel { vm: vm.clone(), right_panel_width: right_width }
                         VideoPanel { vm: vm.clone() }
                     } else if vm.main_view.selected == MainPane::Video {
                         VideoPanel { vm: vm.clone() }
                     } else {
-                        MapPanel { vm: vm.clone() }
+                        MapPanel { vm: vm.clone(), right_panel_width: right_width }
                     }
                 }
-                RightPanel { vm: vm.clone() }
+                RightPanel {
+                    vm: vm.clone(),
+                    right_width: right_panel_width,
+                    right_split: right_split_ratio,
+                    workspace_height,
+                    max_width: max_right_width,
+                }
             }
         }
     }
@@ -103,6 +131,10 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
     let detail = vm.connection.detail.clone();
     let connection = vm.connection.input.clone();
     let proxy_input = vm.proxy_input.clone();
+    let proxy_history = vm.proxy_history.clone();
+    let proxy_history_open = vm.proxy_history_open;
+    let font_size = vm.options.font_size;
+    let mut options_open = use_signal(|| false);
 
     rsx! {
         header { class: "topbar",
@@ -265,6 +297,42 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                     },
                     "Add"
                 }
+                div { class: "mode-wrap history-wrap",
+                    button {
+                        class: "button compact",
+                        disabled: proxy_history.is_empty(),
+                        title: "Recent forwarding targets",
+                        onclick: {
+                            let shell = shell.clone();
+                            move |_| shell.dispatch(Event::Ui(UiEvent::ProxyHistoryToggle))
+                        },
+                        "Recent"
+                    }
+                    if proxy_history_open {
+                        div {
+                            class: "mode-backdrop",
+                            onclick: {
+                                let shell = shell.clone();
+                                move |_| shell.dispatch(Event::Ui(UiEvent::ProxyHistoryToggle))
+                            },
+                        }
+                        div { class: "mode-menu history-menu",
+                            for entry in proxy_history.iter() {
+                                button {
+                                    key: "{entry}",
+                                    class: "mode-item",
+                                    title: "{entry}",
+                                    onclick: {
+                                        let shell = shell.clone();
+                                        let entry = entry.clone();
+                                        move |_| shell.dispatch(Event::Ui(UiEvent::ProxyHistorySelect(entry.clone())))
+                                    },
+                                    "{entry}"
+                                }
+                            }
+                        }
+                    }
+                }
                 for target in vm.proxy_targets.iter() {
                     div { class: "chip", key: "{target}",
                         span { "{target}" }
@@ -283,6 +351,131 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
                 span { class: "count",
                     "rx {vm.stats.total_messages} msgs / {bytes(vm.stats.total_bytes)}"
                 }
+                div { class: "mode-wrap options-wrap",
+                    button {
+                        class: "button compact",
+                        title: "Application options",
+                        onclick: move |_| options_open.set(!options_open()),
+                        "Options"
+                    }
+                    if options_open() {
+                        div {
+                            class: "mode-backdrop",
+                            onclick: move |_| options_open.set(false),
+                        }
+                        div { class: "mode-menu options-panel",
+                            div { class: "options-row",
+                                span { "Font size" }
+                                span { class: "count", "{font_size:.0}px" }
+                            }
+                            FontSizeSlider { font_size }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+#[allow(clippy::cast_possible_truncation)]
+fn FontSizeSlider(font_size: f32) -> Element {
+    const SLIDER_WIDTH: f64 = 180.0;
+
+    let shell = use_context::<Shell>();
+    let dragging = use_signal(|| false);
+    let fraction = f64::from((font_size - MIN_FONT_SIZE) / (MAX_FONT_SIZE - MIN_FONT_SIZE));
+    let fraction = fraction.clamp(0.0, 1.0);
+    let fill_style = format!("width:{:.1}%;", fraction * 100.0);
+    let thumb_style = format!("left:{:.1}%;", fraction * 100.0);
+
+    let set_from_x = {
+        let shell = shell.clone();
+        move |x: f64| {
+            let fraction = (x / SLIDER_WIDTH).clamp(0.0, 1.0);
+            let next = (f64::from(MIN_FONT_SIZE)
+                + fraction * f64::from(MAX_FONT_SIZE - MIN_FONT_SIZE))
+            .round() as f32;
+
+            if next.to_bits() != font_size.to_bits() {
+                shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(next)));
+            }
+        }
+    };
+
+    rsx! {
+        div { class: "font-slider-controls",
+            button {
+                class: "button compact",
+                title: "Decrease font size",
+                disabled: font_size <= MIN_FONT_SIZE,
+                onclick: {
+                    let shell = shell.clone();
+                    move |_| shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(font_size - 1.0)))
+                },
+                "A−"
+            }
+            div {
+                class: "font-slider",
+                role: "slider",
+                tabindex: "0",
+                aria_label: "Application font size",
+                aria_valuemin: "{MIN_FONT_SIZE}",
+                aria_valuemax: "{MAX_FONT_SIZE}",
+                aria_valuenow: "{font_size}",
+                onkeydown: {
+                    let shell = shell.clone();
+                    move |event| {
+                        let next = match event.key() {
+                            Key::Named(NamedKey::ArrowLeft) => font_size - 1.0,
+                            Key::Named(NamedKey::ArrowRight) => font_size + 1.0,
+                            Key::Named(NamedKey::Home) => MIN_FONT_SIZE,
+                            Key::Named(NamedKey::End) => MAX_FONT_SIZE,
+                            _ => return,
+                        };
+                        shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(next)));
+                    }
+                },
+                onmousedown: {
+                    let mut dragging = dragging;
+                    let set_from_x = set_from_x.clone();
+                    move |event| {
+                        if event.data().trigger_button() != Some(MouseButton::Primary) {
+                            return;
+                        }
+                        dragging.set(true);
+                        set_from_x(event.data().element_coordinates().x);
+                    }
+                },
+                onmousemove: {
+                    let set_from_x = set_from_x.clone();
+                    move |event| {
+                        if dragging() && event.data().held_buttons().contains(MouseButton::Primary) {
+                            set_from_x(event.data().element_coordinates().x);
+                        }
+                    }
+                },
+                onmouseup: {
+                    let mut dragging = dragging;
+                    move |_| dragging.set(false)
+                },
+                onmouseleave: {
+                    let mut dragging = dragging;
+                    move |_| dragging.set(false)
+                },
+                div { class: "font-slider-track" }
+                div { class: "font-slider-fill", style: "{fill_style}" }
+                div { class: "font-slider-thumb", style: "{thumb_style}" }
+            }
+            button {
+                class: "button compact",
+                title: "Increase font size",
+                disabled: font_size >= MAX_FONT_SIZE,
+                onclick: {
+                    let shell = shell.clone();
+                    move |_| shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(font_size + 1.0)))
+                },
+                "A+"
             }
         }
     }

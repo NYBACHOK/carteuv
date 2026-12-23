@@ -11,29 +11,61 @@ use dioxus::{html::input_data::MouseButton, prelude::*};
 
 use carteuv_ui_common::trail_points;
 
+pub use viewport::{LEFT_BAR_WIDTH, TOP_BAR_HEIGHT, use_window_size};
+
 const MAX_MISSION_MARKERS: usize = 250;
 const MAX_MISSION_LABELS: usize = 60;
 
 #[component]
-pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
+pub fn MapPanel(vm: Arc<ViewModel>, right_panel_width: f64) -> Element {
     let shell = use_context::<Shell>();
     let map = &vm.map;
     let drag_last = use_hook(|| Rc::new(RefCell::new(None::<(f64, f64)>)));
     let window_size = viewport::use_window_size();
+    let (window_width, window_height) = window_size();
     let split = vm.main_view.split;
     let right_open = vm.right.top != RightView::Closed || vm.right.bottom != RightView::Closed;
+    let effective_right_width = if right_open {
+        right_panel_width
+    } else {
+        viewport::RIGHT_PANEL_CLOSED_WIDTH
+    };
 
-    use_effect(use_reactive((&split, &right_open), {
+    // Window or map/video split changes resize the logical map viewport.
+    use_effect(use_reactive((&window_width, &window_height, &split), {
         let shell = shell.clone();
-        move |(split, right_open)| {
-            let (window_width, window_height) = window_size();
+        move |(window_width, window_height, split)| {
             let (width, height) =
-                viewport::map_dimensions(window_width, window_height, split, right_open);
+                viewport::map_dimensions(window_width, window_height, split, effective_right_width);
             shell.dispatch(Event::Ui(UiEvent::MapResize { width, height }));
         }
     }));
 
+    // Growing the right panel clips the fixed map instead of re-laying tiles.
+    // When the map area grows again, expand the logical viewport to fill it.
+    use_effect(use_reactive(
+        (
+            &effective_right_width,
+            &window_width,
+            &window_height,
+            &split,
+            &map.width,
+        ),
+        {
+            let shell = shell.clone();
+            move |(right_width, window_width, window_height, split, map_width)| {
+                let (width, height) =
+                    viewport::map_dimensions(window_width, window_height, split, right_width);
+
+                if width > map_width + 0.5 {
+                    shell.dispatch(Event::Ui(UiEvent::MapResize { width, height }));
+                }
+            }
+        },
+    ));
+
     let view_box = format!("0 0 {:.1} {:.1}", map.width, map.height);
+    let map_svg_style = format!("width:{:.1}px;height:{:.1}px;", map.width, map.height);
 
     let vehicle_points = if map.show_vehicle {
         trail_points(&map.vehicle_trail.points)
@@ -149,9 +181,9 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
                     move |event| {
                         event.prevent_default();
                         let delta = event.data().delta().strip_units().y;
-                        if delta < 0.0 {
+                        if delta > 0.0 {
                             shell.dispatch(Event::Ui(UiEvent::MapZoomIn));
-                        } else if delta > 0.0 {
+                        } else if delta < 0.0 {
                             shell.dispatch(Event::Ui(UiEvent::MapZoomOut));
                         }
                     }
@@ -159,6 +191,7 @@ pub fn MapPanel(vm: Arc<ViewModel>) -> Element {
 
                 svg {
                     class: "map-svg",
+                    style: "{map_svg_style}",
                     view_box: "{view_box}",
                     preserve_aspect_ratio: "none",
                     rect { x: "0", y: "0", width: "{map.width}", height: "{map.height}", fill: "#0f172a" }

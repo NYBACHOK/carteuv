@@ -2,7 +2,7 @@
 
 use crux_core::{capability::Operation, render::RenderOperation};
 
-use crate::model::{TileRequest, VideoChannel, VideoSourceConfig};
+use crate::model::{AppOptions, TileRequest, VideoChannel, VideoSourceConfig};
 
 #[derive(Debug, Clone)]
 pub struct ScanPortsOperation;
@@ -74,6 +74,24 @@ impl Operation for SetForwardingOperation {
 }
 
 #[derive(Debug, Clone)]
+pub struct RecordForwardHistoryOperation {
+    pub target: String,
+}
+
+impl Operation for RecordForwardHistoryOperation {
+    type Output = ();
+}
+
+#[derive(Debug, Clone)]
+pub struct SaveOptionsOperation {
+    pub options: AppOptions,
+}
+
+impl Operation for SaveOptionsOperation {
+    type Output = ();
+}
+
+#[derive(Debug, Clone)]
 pub struct FetchTilesOperation {
     pub tiles: Vec<TileRequest>,
 }
@@ -115,8 +133,10 @@ impl Operation for VideoStopOperation {
 ///   when no matching value arrives. The shell later sends
 ///   [`Event::ParamWriteSettled`](crate::Event::ParamWriteSettled) to clear the
 ///   resolved indicator.
-/// * `Render`, `RequestParams`, `SetForwarding`, `ArmDisarm` and `SetMode` are
-///   best-effort actions.
+/// * `RecordForwardHistory` reports through
+///   [`Event::ForwardHistory`](crate::Event::ForwardHistory).
+/// * `Render`, `RequestParams`, `SetForwarding`, `ArmDisarm`, `SetMode` and
+///   `SaveOptions` are best-effort actions.
 #[crux_core::macros::effect]
 pub enum Effect {
     Render(RenderOperation),
@@ -126,6 +146,8 @@ pub enum Effect {
     RequestParams(RequestParamsOperation),
     SetParam(SetParamOperation),
     SetForwarding(SetForwardingOperation),
+    RecordForwardHistory(RecordForwardHistoryOperation),
+    SaveOptions(SaveOptionsOperation),
     FetchTiles(FetchTilesOperation),
     Video(VideoOperation),
     VideoStop(VideoStopOperation),

@@ -3,13 +3,13 @@ use dioxus::prelude::*;
 // Keep these in sync with `.bar`, `.right-panel`, `.right-panel.closed` and
 // `.topbar` in `assets/style.css`. The map view box is derived from the window
 // size; a CSS layout change that alters these dimensions must update them here.
-const LEFT_BAR_WIDTH: f64 = 46.0;
-const RIGHT_PANEL_WIDTH: f64 = 470.0;
-const RIGHT_PANEL_CLOSED_WIDTH: f64 = 46.0;
-const TOP_BAR_HEIGHT: f64 = 88.0;
+pub const LEFT_BAR_WIDTH: f64 = 46.0;
+pub const RIGHT_PANEL_CLOSED_WIDTH: f64 = 46.0;
+pub const TOP_BAR_HEIGHT: f64 = 88.0;
 const SPLIT_BORDER_HEIGHT: f64 = 2.0;
 
 #[cfg(feature = "native")]
+#[must_use]
 pub fn use_window_size() -> Signal<(f64, f64)> {
     use dioxus_native::winit::event::WindowEvent;
 
@@ -45,13 +45,8 @@ pub fn map_dimensions(
     window_width: f64,
     window_height: f64,
     split: bool,
-    right_open: bool,
+    right_width: f64,
 ) -> (f64, f64) {
-    let right_width = if right_open {
-        RIGHT_PANEL_WIDTH
-    } else {
-        RIGHT_PANEL_CLOSED_WIDTH
-    };
     let width = window_width - LEFT_BAR_WIDTH - right_width;
     let height = window_height - TOP_BAR_HEIGHT;
     let height = if split {
@@ -64,6 +59,7 @@ pub fn map_dimensions(
 }
 
 #[cfg(all(feature = "webview", not(feature = "native")))]
+#[must_use]
 pub fn use_window_size() -> Signal<(f64, f64)> {
     use dioxus::desktop::{
         tao::event::{Event, WindowEvent},

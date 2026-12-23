@@ -811,11 +811,31 @@ impl Default for RightPanelModel {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct AppOptions {
+    pub font_size: f32,
+}
+
+pub const DEFAULT_FONT_SIZE: f32 = 13.0;
+pub const MIN_FONT_SIZE: f32 = 10.0;
+pub const MAX_FONT_SIZE: f32 = 22.0;
+
+impl Default for AppOptions {
+    fn default() -> Self {
+        Self {
+            font_size: DEFAULT_FONT_SIZE,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Model {
     pub connection: ConnectionModel,
     pub proxy_input: String,
     pub proxy_targets: Vec<String>,
+    pub proxy_history: Vec<String>,
+    pub proxy_history_open: bool,
+    pub options: AppOptions,
     pub map: MapModel,
     pub inspector: InspectorModel,
     pub statustexts: Vec<StatusText>,
@@ -1153,6 +1173,9 @@ pub struct ViewModel {
     pub connection: ConnectionModel,
     pub proxy_input: String,
     pub proxy_targets: Vec<String>,
+    pub proxy_history: Vec<String>,
+    pub proxy_history_open: bool,
+    pub options: AppOptions,
     pub map: MapView,
     pub inspector: InspectorView,
     pub statustexts: Vec<StatusText>,

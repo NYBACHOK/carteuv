@@ -7,17 +7,19 @@ use crux_core::{Command, render::render};
 use crate::{
     effects::{
         ArmDisarmOperation, ConnectOperation, DisconnectOperation, Effect, FetchTilesOperation,
-        RequestParamsOperation, ScanPortsOperation, SetForwardingOperation, SetModeOperation,
-        SetParamOperation, VideoOperation, VideoStopOperation,
+        RecordForwardHistoryOperation, RequestParamsOperation, SaveOptionsOperation,
+        ScanPortsOperation, SetForwardingOperation, SetModeOperation, SetParamOperation,
+        VideoOperation, VideoStopOperation,
     },
     events::{Event, LinkEvent, UiEvent},
     geo::{
         all_view_points, build_map_view, clamp_zoom, fit_view, missing_tile_requests, pan_center,
     },
     model::{
-        GeoPoint, GpsSample, InspectorView, LinkPhase, MainPane, MapSource, MessageInfo, Model,
-        ParamWrite, ParamWriteState, ParamWriteView, RightPanelModel, RightView, Stats,
-        VideoChannel, VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
+        AppOptions, GeoPoint, GpsSample, InspectorView, LinkPhase, MAX_FONT_SIZE, MIN_FONT_SIZE,
+        MainPane, MapSource, MessageInfo, Model, ParamWrite, ParamWriteState, ParamWriteView,
+        RightPanelModel, RightView, Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel,
+        flight_modes_for,
     },
 };
 
@@ -194,15 +196,39 @@ impl crux_core::App for CarteuvApp {
                 }
                 UiEvent::ProxyAdd => {
                     let target = model.proxy_input.trim().to_owned();
-                    if !target.is_empty() && !model.proxy_targets.contains(&target) {
-                        model.proxy_targets.push(target);
+                    if !target.is_empty() {
+                        if !model.proxy_targets.contains(&target) {
+                            model.proxy_targets.push(target.clone());
+                            commands.push(forwarding_command(model));
+                        }
+
                         model.proxy_input.clear();
-                        commands.push(forwarding_command(model));
+                        model.proxy_history_open = false;
+                        push_proxy_history(model, &target);
+                        commands.push(record_forward_history_command(&target));
                     }
                 }
                 UiEvent::ProxyRemove(target) => {
                     model.proxy_targets.retain(|item| item != &target);
                     commands.push(forwarding_command(model));
+                }
+                UiEvent::ProxyHistoryToggle => {
+                    if !model.proxy_history.is_empty() {
+                        model.proxy_history_open = !model.proxy_history_open;
+                    }
+                }
+                UiEvent::ProxyHistorySelect(target) => {
+                    if !target.is_empty() {
+                        if !model.proxy_targets.contains(&target) {
+                            model.proxy_targets.push(target.clone());
+                            commands.push(forwarding_command(model));
+                        }
+
+                        model.proxy_input.clear();
+                        model.proxy_history_open = false;
+                        push_proxy_history(model, &target);
+                        commands.push(record_forward_history_command(&target));
+                    }
                 }
 
                 UiEvent::SetArmed { arm } => {
@@ -326,6 +352,18 @@ impl crux_core::App for CarteuvApp {
                     }
 
                     normalize_right_panel(right);
+                }
+                UiEvent::FontSizeChanged(size) => {
+                    if size.is_finite() {
+                        let size = size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+                        model.options.font_size = size;
+                        let command: Command<Effect, Event> =
+                            Command::notify_shell(SaveOptionsOperation {
+                                options: model.options,
+                            })
+                            .into();
+                        commands.push(command);
+                    }
                 }
 
                 UiEvent::MainSelect(pane) => {
@@ -582,6 +620,22 @@ impl crux_core::App for CarteuvApp {
             Event::VideoHistory { channel, entries } => {
                 model.video.history[channel.index()] = entries;
             }
+            Event::ForwardHistory(entries) => {
+                model.proxy_history = entries;
+                model.proxy_history.truncate(10);
+                if model.proxy_history.is_empty() {
+                    model.proxy_history_open = false;
+                }
+            }
+            Event::OptionsLoaded(options) => {
+                model.options = AppOptions {
+                    font_size: if options.font_size.is_finite() {
+                        options.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
+                    } else {
+                        AppOptions::default().font_size
+                    },
+                };
+            }
             Event::Heartbeat(info) => {
                 let target_changed = model.connection.system_id != Some(info.system_id)
                     || model.connection.component_id != Some(info.component_id);
@@ -696,6 +750,9 @@ impl crux_core::App for CarteuvApp {
             connection: model.connection.clone(),
             proxy_input: model.proxy_input.clone(),
             proxy_targets: model.proxy_targets.clone(),
+            proxy_history: model.proxy_history.clone(),
+            proxy_history_open: model.proxy_history_open,
+            options: model.options,
             map,
             inspector: InspectorView {
                 messages,
@@ -772,6 +829,20 @@ fn forwarding_command(model: &Model) -> Command<Effect, Event> {
     })
     .into();
     command
+}
+
+fn record_forward_history_command(target: &str) -> Command<Effect, Event> {
+    let command: Command<Effect, Event> = Command::notify_shell(RecordForwardHistoryOperation {
+        target: target.to_owned(),
+    })
+    .into();
+    command
+}
+
+fn push_proxy_history(model: &mut Model, target: &str) {
+    model.proxy_history.retain(|entry| entry != target);
+    model.proxy_history.insert(0, target.to_owned());
+    model.proxy_history.truncate(10);
 }
 
 fn tile_command(model: &mut Model) -> Command<Effect, Event> {

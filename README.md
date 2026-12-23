@@ -31,7 +31,9 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 - Flight-mode selector beside the arm button. It shows the current ArduPilot mode and sends `MAV_CMD_DO_SET_MODE` for the selected mode. The selector is limited to ArduPilot vehicles because custom mode ids differ between autopilots.
 - Compact battery status in the top bar for each active battery (voltage and remaining percentage). Batteries with no valid cell data are ignored.
 - Clear-all-trails button under the vehicle/GPS layer toggles.
-- MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
+- MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`. The last ten forwarding targets are kept in fjall and shown in a **Recent** menu.
+- Persistent application options with an **Options** menu: for now it contains a font-size slider (10–22px), applied live and stored in fjall.
+- Resizable right panel width and right top/bottom split height, using drag handles. These sizes are session-only. When the right panel widens, the map keeps its logical size and is cropped rather than re-laying tiles; it expands again when space grows.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
 - VSCode-like left and right activity bars. Both right-pane icon groups stay visible; a bottom-row view opens split mode and tapping the active tab of a pane collapses it. Closing the top pane promotes the bottom pane to a single top pane. Both panes and the main view can be closed, leaving only the CarteUV name, logo and version.
 - Persistent map-tile cache backed by fjall. Tiles are keyed by source, zoom, X and Y, so a source/zoom zone can be scanned with a key prefix. The cache lives under the platform cache directory (`~/.cache/carteuv/tiles` on Linux) and can be redirected with `CARTEUV_TILE_CACHE=/path/to/cache`.
@@ -150,7 +152,8 @@ The webview build needs the platform WebView development libraries. Enabling bot
 
 - **Connect / Disconnect** toggles the entered address.
 - **Scan** searches the standard UDP MAVLink ports and auto-connects.
-- **FORWARD** adds `udpout:` fan-out targets. Each received message is re-encoded with its original MAVLink header and sent to every target.
+- **FORWARD** adds `udpout:` fan-out targets. Each received message is re-encoded with its original MAVLink header and sent to every target. **Recent** lists the last ten forwarding targets; selecting one adds it as a target.
+- **Options** opens the application options menu. Its font-size slider changes text size live and persists the value across restarts.
 - **+ / − / Follow / Fit / OSM-SAT** control the map.
 - **Vehicle / GPS1 / GPS2** show or hide each trail.
 - **Waypoints / Mission path** show or hide mission waypoints and the line between them independently.
@@ -158,12 +161,14 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - Tapping **VID / MAP** opens split mode or collapses to the tapped view; tapping the active tab closes the main view. Closing everything shows the CarteUV branding screen.
 - **CAM1 / CAM2** select a camera tab; edit its URL, choose H.264/H.265 and press **Start** (or **Restart** / **Stop**). Running cameras are stacked vertically. Recent-stream buttons recall the last five URLs.
 - The right activity bar always shows both top and bottom pane button groups, even when all panes are closed. A bottom-row view opens split mode, tapping an active tab closes that pane, and closing the top pane promotes the bottom pane to the top button group.
+- Drag the right panel's left edge to resize its width, and drag the divider between panes in split mode to change their height. Resizing is runtime-only; the map stays fixed and is clipped when the right panel grows.
 
 ## Notes and limitations
 
 - Only UDP is used by the UI right now. The connection string still accepts other transports supported by the `mavlink` crate.
 - A connection is confirmed as `connected` only after the first autopilot heartbeat. If no autopilot heartbeat arrives for 10 seconds, the UI returns to `disconnected`. The link latches the first autopilot system/component pair per connection (preferring component 1) so additional heartbeat senders on the same stream cannot retarget the vehicle or repeatedly clear and re-request parameters; it re-latches if the accepted autopilot is silent for 3 seconds.
-- Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded.
+- Forwarding works on decoded messages rather than raw frames. Sequence numbers and headers are preserved, but any unknown message that the selected dialect cannot decode is not forwarded. Recent forwarding targets are stored in fjall under `CARTEUV_FORWARD_HISTORY` (default `~/.cache/carteuv/forward-history`).
+- Application options are stored in fjall under `CARTEUV_SETTINGS` (default `~/.config/carteuv/settings` on Linux). Resizing the right panel and its split panes is deliberately not persisted.
 - The map uses the public OpenStreetMap and Esri tile services. Tiles are cached both in memory and on disk, and fetched with bounded concurrency, but a production deployment should use a self-hosted tile source and respect the provider's usage policy.
 - The on-disk tile cache is intentionally unbounded. It is non-critical data: delete the cache directory to reclaim disk space.
 - The tile cache uses fjall rather than SQL: tiles are opaque blobs addressed by an ordered key, so prefix scans cover source/zoom zones without the schema, migrations or connection-pool overhead of `sqlx`. A relational database would only be worth adding if tile metadata or queryable history becomes necessary. Fjall is a pure-Rust LSM engine, and the cache can be discarded and rebuilt at any time. Existing sled-format cache files are no longer read and can be deleted.

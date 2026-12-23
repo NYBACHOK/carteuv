@@ -68,6 +68,8 @@ feature.
 | `carteuv-common/carteuv-common-scan/src/lib.rs` | UDP MAVLink port autodetection |
 | `carteuv-common/carteuv-common-tiles/src/lib.rs` | tile network fetch |
 | `carteuv-common/carteuv-common-storage/src/tile_store.rs` | persistent fjall tile cache |
+| `carteuv-common/carteuv-common-storage/src/forward_history.rs` | ten recent forwarding targets in fjall |
+| `carteuv-common/carteuv-common-storage/src/options.rs` | persistent application options (font size) |
 | `carteuv-common/carteuv-common-video/src/lib.rs` | GStreamer RTSP/UDP H.264/H.265 video feeds |
 | `carteuv-common/carteuv-common-storage/src/video_history.rs` | five recent stream URLs per camera in fjall |
 | `carteuv-common/carteuv-common-link/examples/sim.rs` | local MAVLink and video simulator |
@@ -228,7 +230,20 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   reports them back as `Event::VideoHistory`. There is no audio path and no
   bundled GStreamer runtime.
 - Forwarding re-encodes decoded messages with the original header to each
-  `udpout:` target. Unknown message IDs are not forwarded.
+  `udpout:` target. Unknown message IDs are not forwarded. The shell keeps the
+  last ten forwarding targets in fjall (`CARTEUV_FORWARD_HISTORY`, default
+  `~/.cache/carteuv/forward-history`) and reports them as
+  `Event::ForwardHistory`; selecting a history entry adds it as a target.
+- Application options live in fjall (`CARTEUV_SETTINGS`, default
+  `~/.config/carteuv/settings`). The Options menu currently exposes only a
+  persisted 10–22px font-size slider. Font scaling uses `--font-7` through
+  `--font-13` and `--font-28` CSS variables set on `.app`.
+- Right-panel width and the right split-pane ratio are UI-local Dioxus signals
+  and are intentionally not persisted. Dragging the right panel wider shrinks
+  its flex container while the map SVG keeps its logical pixel size and is
+  clipped (`MapPanel` only grows the map logical viewport when room returns).
+- Map wheel zoom uses inverted scroll direction: wheel down (`delta > 0`)
+  zooms in and wheel up zooms out.
 - Map trails: vehicle from `GLOBAL_POSITION_INT`, GPS1 from `GPS_RAW_INT`,
   GPS2 from `GPS2_RAW`. Invalid/zero fix values are ignored.
 

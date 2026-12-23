@@ -11,7 +11,7 @@ body {
   background: #0b0e14;
   color: #cbd5e1;
   font-family: sans-serif;
-  font-size: 13px;
+  font-size: var(--font-13, 13px);
 }
 button,
 input,
@@ -29,6 +29,7 @@ textarea {
   display: flex;
   flex-direction: column;
   background: #0b0e14;
+  font-size: var(--font-13, 13px);
   overflow: hidden;
 }
 .topbar {
@@ -75,11 +76,11 @@ textarea {
   font-weight: 700;
   letter-spacing: 1.2px;
   color: #e2e8f0;
-  font-size: 13px;
+  font-size: var(--font-13, 13px);
 }
 .brand-sub {
   color: #94a3b8;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   letter-spacing: 1px;
 }
 .input {
@@ -88,7 +89,7 @@ textarea {
   border-radius: 6px;
   color: #e2e8f0;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--font-12, 12px);
   outline: none;
 }
 .input:focus {
@@ -103,14 +104,14 @@ textarea {
   min-width: 120px;
   max-width: 250px;
   font-family: monospace;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
 }
 .input.proxy {
   flex: 0 1 230px;
   min-width: 120px;
   max-width: 230px;
   font-family: monospace;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
 }
 .input.filter {
   flex: 1;
@@ -122,7 +123,7 @@ textarea {
   border-radius: 6px;
   color: #cbd5e1;
   padding: 6px 10px;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   cursor: pointer;
 }
 .button:hover {
@@ -172,7 +173,7 @@ textarea {
   justify-content: space-between;
 }
 .mode-caret {
-  font-size: 9px;
+  font-size: var(--font-9, 9px);
   opacity: 0.8;
 }
 .mode-backdrop {
@@ -205,7 +206,7 @@ textarea {
   border-radius: 5px;
   background: transparent;
   color: #cbd5e1;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   cursor: pointer;
 }
 .mode-item:hover {
@@ -215,6 +216,75 @@ textarea {
   background: #1d4ed8;
   color: #ffffff;
 }
+.history-menu {
+  width: 280px;
+  max-width: 60vw;
+}
+.history-menu .mode-item {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.options-panel {
+  left: auto;
+  right: 0;
+  width: 260px;
+  padding: 10px;
+}
+.options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #cbd5e1;
+  font-size: var(--font-11, 11px);
+}
+.font-slider-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.font-slider {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  cursor: pointer;
+}
+.font-slider:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.font-slider-track,
+.font-slider-fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+}
+.font-slider-track {
+  right: 0;
+  background: #1f2937;
+}
+.font-slider-fill {
+  background: #3b82f6;
+  pointer-events: none;
+}
+.font-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: #93c5fd;
+  border: 1px solid #1e3a8a;
+  pointer-events: none;
+}
 .status {
   display: flex;
   align-items: center;
@@ -223,7 +293,7 @@ textarea {
   border: 1px solid #1f2937;
   border-radius: 999px;
   background: #0b1220;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   white-space: nowrap;
   max-width: 250px;
@@ -261,7 +331,7 @@ textarea {
   border: 1px solid #1f2937;
   border-radius: 6px;
   background: #0b1220;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   white-space: nowrap;
 }
@@ -286,7 +356,7 @@ textarea {
   border: 1px solid #1f2937;
   border-radius: 999px;
   padding: 2px 4px 2px 7px;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   white-space: nowrap;
 }
@@ -295,7 +365,7 @@ textarea {
   border: none;
   color: #94a3b8;
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   padding: 0 2px;
 }
 .chip button:hover {
@@ -307,7 +377,7 @@ textarea {
 .metrics {
   display: flex;
   gap: 14px;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   white-space: nowrap;
 }
@@ -355,7 +425,7 @@ textarea {
   border: 1px solid transparent;
   background: transparent;
   color: #94a3b8;
-  font-size: 8px;
+  font-size: var(--font-8, 8px);
   cursor: pointer;
   padding: 0;
   display: flex;
@@ -396,8 +466,6 @@ textarea {
   min-width: 0;
 }
 .map-svg {
-  width: 100%;
-  height: 100%;
   display: block;
 }
 .map-controls {
@@ -413,7 +481,7 @@ textarea {
   border-radius: 6px;
   color: #cbd5e1;
   padding: 5px 8px;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   cursor: pointer;
 }
 .map-btn:hover {
@@ -439,7 +507,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   cursor: pointer;
   background: none;
@@ -468,7 +536,7 @@ textarea {
   position: absolute;
   right: 10px;
   bottom: 10px;
-  font-size: 9px;
+  font-size: var(--font-9, 9px);
   color: #94a3b8;
   background: #0b1220aa;
   padding: 2px 6px;
@@ -478,7 +546,7 @@ textarea {
   position: absolute;
   left: 10px;
   top: 10px;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   background: #0b1220aa;
   padding: 3px 8px;
@@ -499,12 +567,12 @@ textarea {
 .map-empty-title {
   color: #e2e8f0;
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--font-12, 12px);
   margin-bottom: 4px;
 }
 .map-empty-text {
   color: #94a3b8;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
 }
 .main-area {
   flex: 1;
@@ -537,7 +605,7 @@ textarea {
 .video-url {
   flex: 1;
   min-width: 0;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   padding: 3px 6px;
 }
 .video-history {
@@ -550,7 +618,7 @@ textarea {
 }
 .video-history-label {
   color: #64748b;
-  font-size: 9px;
+  font-size: var(--font-9, 9px);
   flex-shrink: 0;
 }
 .video-history-btn {
@@ -560,7 +628,7 @@ textarea {
   border-radius: 4px;
   background: #111827;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: var(--font-9, 9px);
   padding: 1px 5px;
   cursor: pointer;
   overflow: hidden;
@@ -584,7 +652,7 @@ textarea {
   border: 1px solid #1f2937;
   background: #0b1220;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: var(--font-9, 9px);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -636,7 +704,7 @@ textarea {
   padding: 3px 8px;
   background: #0b1220;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: var(--font-9, 9px);
 }
 .video-frame {
   display: block;
@@ -646,7 +714,7 @@ textarea {
 }
 .video-placeholder {
   color: #64748b;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   padding: 12px;
   text-align: center;
 }
@@ -677,22 +745,24 @@ textarea {
 }
 .branding-title {
   color: #e2e8f0;
-  font-size: 28px;
+  font-size: var(--font-28, 28px);
   font-weight: 600;
   letter-spacing: 5px;
 }
 .branding-sub {
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   letter-spacing: 2px;
   color: #64748b;
 }
 .branding-version {
   font-family: monospace;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   color: #475569;
 }
 .right-panel {
+  position: relative;
   flex: 0 0 470px;
+  min-width: 0;
   display: flex;
   background: #0b0e14;
 }
@@ -704,6 +774,42 @@ textarea {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.resize-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 120;
+}
+.resize-handle:hover {
+  background: #3b82f6aa;
+}
+.split-handle {
+  flex-shrink: 0;
+  height: 8px;
+  cursor: row-resize;
+  background: #0d1117;
+  border-top: 1px solid #1f2937;
+  border-bottom: 1px solid #1f2937;
+}
+.split-handle:hover {
+  background: #1f2937;
+}
+.drag-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+}
+.resize-col {
+  cursor: col-resize;
+}
+.resize-row {
+  cursor: row-resize;
 }
 .pane {
   display: flex;
@@ -711,12 +817,9 @@ textarea {
   min-height: 0;
   overflow: hidden;
 }
-.pane.split-top {
-  flex: 1.05;
-  border-bottom: 2px solid #1f2937;
-}
+.pane.split-top,
 .pane.split-bottom {
-  flex: 0.95;
+  flex: 1;
 }
 .pane.single {
   flex: 1;
@@ -730,7 +833,7 @@ textarea {
   padding: 5px 8px;
   background: #0d1117;
   border-bottom: 1px solid #1f2937;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   color: #94a3b8;
   min-height: 32px;
 }
@@ -767,7 +870,7 @@ textarea {
   padding: 4px 8px;
   border-bottom: 1px solid #111827;
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
 }
 .msg-row:hover {
   background: #111827;
@@ -782,18 +885,18 @@ textarea {
 }
 .msg-meta {
   color: #94a3b8;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   white-space: nowrap;
 }
 .detail-title {
   color: #93c5fd;
   font-weight: 600;
-  font-size: 11px;
+  font-size: var(--font-11, 11px);
   margin-bottom: 6px;
 }
 .detail-meta {
   color: #94a3b8;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   margin-bottom: 8px;
 }
 .fields {
@@ -808,7 +911,7 @@ textarea {
   padding: 2px 0;
   border-bottom: 1px solid #111827;
   font-family: monospace;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   overflow: hidden;
 }
 .field-name {
@@ -839,7 +942,7 @@ textarea {
   border: none;
   text-align: left;
   color: #93c5fd;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   font-weight: 600;
   cursor: pointer;
 }
@@ -856,13 +959,13 @@ textarea {
 .mission-seq {
   fill: #e9d5ff;
   font-family: monospace;
-  font-size: 7px;
+  font-size: var(--font-7, 7px);
   pointer-events: none;
 }
 .list-row {
   padding: 5px 8px;
   border-bottom: 1px solid #111827;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -896,7 +999,7 @@ textarea {
   width: 82px;
   padding: 2px 4px;
   font-family: monospace;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   text-align: right;
 }
 .param-input.invalid {
@@ -919,13 +1022,13 @@ textarea {
 .text-row {
   padding: 5px 8px;
   border-bottom: 1px solid #111827;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   display: flex;
   gap: 8px;
 }
 .text-time {
   color: #94a3b8;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   white-space: nowrap;
 }
 .sev-ERROR,
@@ -947,16 +1050,16 @@ textarea {
 .empty {
   padding: 16px;
   color: #94a3b8;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   text-align: center;
 }
 .count {
   color: #94a3b8;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   white-space: nowrap;
 }
 .live {
   color: #22c55e;
-  font-size: 10px;
+  font-size: var(--font-10, 10px);
   white-space: nowrap;
 }

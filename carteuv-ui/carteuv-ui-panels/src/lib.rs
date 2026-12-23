@@ -4,29 +4,86 @@ use carteuv_common_shell::Shell;
 use carteuv_core::{
     Event, LinkPhase, ParamValue, ParamWriteState, ParamWriteView, RightView, UiEvent, ViewModel,
 };
-use dioxus::prelude::*;
+use dioxus::{html::input_data::MouseButton, prelude::*};
 
 use carteuv_ui_common::severity_class;
 use carteuv_ui_icons as icons;
 
+#[derive(Debug, Clone, Copy)]
+enum RightDrag {
+    Width { start_x: f64, start_width: f64 },
+    Split { start_y: f64, start_ratio: f64 },
+}
+
 #[component]
-pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
+pub fn RightPanel(
+    vm: Arc<ViewModel>,
+    right_width: Signal<f64>,
+    right_split: Signal<f64>,
+    workspace_height: f64,
+    max_width: f64,
+) -> Element {
     let shell = use_context::<Shell>();
+    let mut right_width = right_width;
+    let mut right_split = right_split;
+    let mut drag = use_signal(|| None::<RightDrag>);
     let right = &vm.right;
     let split = right.split;
     let top = right.top;
     let bottom = right.bottom;
     let open = top != RightView::Closed || bottom != RightView::Closed;
+    let width = right_width().clamp(280.0, max_width.max(280.0));
+    let split_ratio = right_split().clamp(0.15, 0.85);
+    let panel_style = if open {
+        format!("flex-basis:{width:.1}px;width:{width:.1}px;")
+    } else {
+        String::new()
+    };
+    let top_style = format!("flex:{split_ratio:.3} 1 0%;");
+    let bottom_style = format!("flex:{:.3} 1 0%;", 1.0 - split_ratio);
+    let drag_mode = drag();
 
     rsx! {
-        aside { class: if open { "right-panel" } else { "right-panel closed" },
+        aside { class: if open { "right-panel" } else { "right-panel closed" }, style: "{panel_style}",
             if open {
+                div { class: "resize-handle resize-width",
+                    title: "Drag to resize the right panel",
+                    onmousedown: {
+                        let mut drag = drag;
+                        move |event| {
+                            if event.data().trigger_button() != Some(MouseButton::Primary) {
+                                return;
+                            }
+                            let point = event.data().client_coordinates();
+                            drag.set(Some(RightDrag::Width {
+                                start_x: point.x,
+                                start_width: width,
+                            }));
+                        }
+                    },
+                }
                 div { class: "right-content",
                     if split {
-                        div { class: "pane split-top",
+                        div { class: "pane split-top", style: "{top_style}",
                             {pane(top, &vm, &shell)}
                         }
-                        div { class: "pane split-bottom",
+                        div { class: "split-handle",
+                            title: "Drag to resize the split panes",
+                            onmousedown: {
+                                let mut drag = drag;
+                                move |event| {
+                                    if event.data().trigger_button() != Some(MouseButton::Primary) {
+                                        return;
+                                    }
+                                    let point = event.data().client_coordinates();
+                                    drag.set(Some(RightDrag::Split {
+                                        start_y: point.y,
+                                        start_ratio: split_ratio,
+                                    }));
+                                }
+                            },
+                        }
+                        div { class: "pane split-bottom", style: "{bottom_style}",
                             {pane(bottom, &vm, &shell)}
                         }
                     } else {
@@ -34,6 +91,41 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
                             {pane(top, &vm, &shell)}
                         }
                     }
+                }
+            }
+
+            if let Some(active_drag) = drag_mode {
+                div {
+                    class: if matches!(active_drag, RightDrag::Width { .. }) {
+                        "drag-overlay resize-col"
+                    } else {
+                        "drag-overlay resize-row"
+                    },
+                    onmousemove: move |event| {
+                        let point = event.data().client_coordinates();
+
+                        match active_drag {
+                            RightDrag::Width {
+                                start_x,
+                                start_width,
+                            } => {
+                                let next = (start_width + start_x - point.x)
+                                    .clamp(280.0, max_width.max(280.0));
+                                right_width.set(next);
+                            }
+                            RightDrag::Split {
+                                start_y,
+                                start_ratio,
+                            } => {
+                                let next = (start_ratio
+                                    + (point.y - start_y) / workspace_height.max(1.0))
+                                    .clamp(0.15, 0.85);
+                                right_split.set(next);
+                            }
+                        }
+                    },
+                    onmouseup: move |_| drag.set(None),
+                    onmouseleave: move |_| drag.set(None),
                 }
             }
 
