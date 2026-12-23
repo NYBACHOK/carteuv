@@ -33,7 +33,7 @@ This is a personal project, made for one person's tastes and workflow. It was ma
 - Clear-all-trails button under the vehicle/GPS layer toggles.
 - MAVLink forwarding/fan-out to any number of `udpout:` endpoints, similar in spirit to `mavp2p`.
 - Live message rate, link bitrate, total message/byte counters and tile status in the top bar.
-- VSCode-like left and right activity bars. Tapping a tab in the hidden secondary pane opens split mode; tapping the active tab of a pane collapses it. Both panes and the main view can be closed, leaving only the CarteUV name, logo and version.
+- VSCode-like left and right activity bars. Both right-pane icon groups stay visible; a bottom-row view opens split mode and tapping the active tab of a pane collapses it. Closing the top pane promotes the bottom pane to a single top pane. Both panes and the main view can be closed, leaving only the CarteUV name, logo and version.
 - Persistent map-tile cache backed by fjall. Tiles are keyed by source, zoom, X and Y, so a source/zoom zone can be scanned with a key prefix. The cache lives under the platform cache directory (`~/.cache/carteuv/tiles` on Linux) and can be redirected with `CARTEUV_TILE_CACHE=/path/to/cache`.
 
 ## Workspace layout
@@ -157,7 +157,7 @@ The webview build needs the platform WebView development libraries. Enabling bot
 - Parameter group headers fold and expand their parameter list.
 - Tapping **VID / MAP** opens split mode or collapses to the tapped view; tapping the active tab closes the main view. Closing everything shows the CarteUV branding screen.
 - **CAM1 / CAM2** select a camera tab; edit its URL, choose H.264/H.265 and press **Start** (or **Restart** / **Stop**). Running cameras are stacked vertically. Recent-stream buttons recall the last five URLs.
-- The right activity bar selects the top and bottom pane views; tapping a secondary tab opens split mode, and tapping an active tab closes that pane.
+- The right activity bar always shows both top and bottom pane button groups, even when all panes are closed. A bottom-row view opens split mode, tapping an active tab closes that pane, and closing the top pane promotes the bottom pane to the top button group.
 
 ## Notes and limitations
 

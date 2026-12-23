@@ -44,31 +44,29 @@ pub fn RightPanel(vm: Arc<ViewModel>) -> Element {
                     {view_button("PAR", RightView::Params, top, true, &shell)}
                 }
 
-                if split {
-                    div { class: "bar-group",
-                        div { class: "bar-divider" }
-                        {view_button(
-                            "INS",
-                            RightView::Inspector,
-                            bottom,
-                            false,
-                            &shell,
-                        )}
-                        {view_button(
-                            "MSG",
-                            RightView::Messages,
-                            bottom,
-                            false,
-                            &shell,
-                        )}
-                        {view_button(
-                            "PAR",
-                            RightView::Params,
-                            bottom,
-                            false,
-                            &shell,
-                        )}
-                    }
+                div { class: "bar-group",
+                    div { class: "bar-divider" }
+                    {view_button(
+                        "INS",
+                        RightView::Inspector,
+                        bottom,
+                        false,
+                        &shell,
+                    )}
+                    {view_button(
+                        "MSG",
+                        RightView::Messages,
+                        bottom,
+                        false,
+                        &shell,
+                    )}
+                    {view_button(
+                        "PAR",
+                        RightView::Params,
+                        bottom,
+                        false,
+                        &shell,
+                    )}
                 }
             }
         }
