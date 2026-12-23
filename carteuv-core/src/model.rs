@@ -819,6 +819,7 @@ pub struct AppOptions {
 pub const DEFAULT_FONT_SIZE: f32 = 13.0;
 pub const MIN_FONT_SIZE: f32 = 10.0;
 pub const MAX_FONT_SIZE: f32 = 22.0;
+pub const MAX_FORWARD_HISTORY: usize = 10;
 
 impl Default for AppOptions {
     fn default() -> Self {

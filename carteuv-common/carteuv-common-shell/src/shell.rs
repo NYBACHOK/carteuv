@@ -96,6 +96,10 @@ impl Shell {
             let _ = event_tx.try_send(Event::OptionsLoaded(AppOptions { font_size }));
         }
 
+        let forward_history_writer =
+            spawn_forward_history_worker(forward_history.as_ref(), event_tx.clone(), &handle);
+        let options_writer = spawn_options_worker(options.as_ref(), &handle);
+
         let runner = EffectRunner {
             core: Arc::new(Core::<CarteuvApp>::new()),
             views: view_tx,
@@ -103,8 +107,8 @@ impl Shell {
             events: event_tx.clone(),
             handle: handle.clone(),
             history,
-            forward_history,
-            options,
+            forward_history: forward_history_writer,
+            options: options_writer,
             link: LinkManager::new(event_tx.clone(), handle.clone()),
             tiles: TileClient::new(event_tx.clone(), handle.clone()),
             #[cfg(feature = "video")]
@@ -188,6 +192,53 @@ impl Default for Shell {
     }
 }
 
+fn spawn_forward_history_worker(
+    history: Option<&Arc<ForwardHistory>>,
+    events: mpsc::Sender<Event>,
+    handle: &Handle,
+) -> Option<mpsc::UnboundedSender<String>> {
+    let history = Arc::clone(history?);
+    let (sender, mut receiver) = mpsc::unbounded_channel::<String>();
+
+    handle.spawn_blocking(move || {
+        while let Some(target) = receiver.blocking_recv() {
+            match history.record(&target) {
+                Ok(entries) => {
+                    if let Err(error) = events.try_send(Event::ForwardHistory(entries)) {
+                        tracing::debug!(
+                            error = ?error,
+                            "failed to deliver forwarding history to shell"
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error = ?error, "failed to record forwarding history");
+                }
+            }
+        }
+    });
+
+    Some(sender)
+}
+
+fn spawn_options_worker(
+    options: Option<&Arc<OptionsStore>>,
+    handle: &Handle,
+) -> Option<mpsc::UnboundedSender<f32>> {
+    let options = Arc::clone(options?);
+    let (sender, mut receiver) = mpsc::unbounded_channel::<f32>();
+
+    handle.spawn_blocking(move || {
+        while let Some(font_size) = receiver.blocking_recv() {
+            if let Err(error) = options.set_font_size(font_size) {
+                tracing::warn!(error = ?error, "failed to save application options");
+            }
+        }
+    });
+
+    Some(sender)
+}
+
 #[derive(Clone)]
 struct EffectRunner {
     core: Arc<Core<CarteuvApp>>,
@@ -196,8 +247,8 @@ struct EffectRunner {
     events: mpsc::Sender<Event>,
     handle: Handle,
     history: Option<Arc<VideoHistory>>,
-    forward_history: Option<Arc<ForwardHistory>>,
-    options: Option<Arc<OptionsStore>>,
+    forward_history: Option<mpsc::UnboundedSender<String>>,
+    options: Option<mpsc::UnboundedSender<f32>>,
     link: LinkManager,
     tiles: TileClient,
     #[cfg(feature = "video")]
@@ -250,34 +301,17 @@ impl EffectRunner {
                     });
                 }
                 Effect::RecordForwardHistory(request) => {
-                    if let Some(history) = &self.forward_history {
-                        let history = Arc::clone(history);
-                        let events = self.events.clone();
-                        let target = request.operation.target;
-                        self.handle.spawn_blocking(move || match history.record(&target) {
-                            Ok(entries) => {
-                                if let Err(error) = events.try_send(Event::ForwardHistory(entries)) {
-                                    tracing::debug!(
-                                        error = ?error,
-                                        "failed to deliver forwarding history to shell"
-                                    );
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(error = ?error, "failed to record forwarding history");
-                            }
-                        });
+                    if let Some(writer) = &self.forward_history
+                        && let Err(error) = writer.send(request.operation.target)
+                    {
+                        tracing::warn!(error = ?error, "failed to queue forwarding history update");
                     }
                 }
                 Effect::SaveOptions(request) => {
-                    if let Some(options) = &self.options {
-                        let options = Arc::clone(options);
-                        let font_size = request.operation.options.font_size;
-                        self.handle.spawn_blocking(move || {
-                            if let Err(error) = options.set_font_size(font_size) {
-                                tracing::warn!(error = ?error, "failed to save application options");
-                            }
-                        });
+                    if let Some(writer) = &self.options
+                        && let Err(error) = writer.send(request.operation.options.font_size)
+                    {
+                        tracing::warn!(error = ?error, "failed to queue application options update");
                     }
                 }
                 Effect::RequestParams(_) => {

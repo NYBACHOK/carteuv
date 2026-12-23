@@ -1,23 +1,16 @@
 //! Persistent recent `MAVLink` forwarding target URLs, ten entries.
 
-use std::{
-    path::PathBuf,
-    sync::{Mutex, MutexGuard},
-};
-
 use anyhow::Context;
-use fjall::{Database, Keyspace, KeyspaceCreateOptions};
+use carteuv_core::MAX_FORWARD_HISTORY;
 
-const MAX_ENTRIES: usize = 10;
+use crate::kv::{SingleKeyspace, resolve_path};
+
 const HISTORY_KEYSPACE: &str = "forward-history";
 const HISTORY_KEY: &str = "history";
 const HISTORY_CACHE_MEMORY_BYTES: u64 = 8 * 1024 * 1024;
 
 pub struct ForwardHistory {
-    entries: Keyspace,
-    /// Keeps the database (and its background workers) alive.
-    _database: Database,
-    write_lock: Mutex<()>,
+    store: SingleKeyspace,
 }
 
 impl ForwardHistory {
@@ -31,31 +24,20 @@ impl ForwardHistory {
     /// Returns an error when no cache directory can be determined or fjall
     /// cannot open the database.
     pub fn open() -> anyhow::Result<Self> {
-        let path = std::env::var_os("CARTEUV_FORWARD_HISTORY")
-            .map(PathBuf::from)
-            .or_else(|| dirs::cache_dir().map(|path| path.join("carteuv/forward-history")))
-            .context("no cache directory available for forwarding history")?;
+        let path = resolve_path(
+            "CARTEUV_FORWARD_HISTORY",
+            dirs::cache_dir,
+            "carteuv/forward-history",
+        )
+        .context("no cache directory available for forwarding history")?;
+        let store = SingleKeyspace::open(
+            &path,
+            HISTORY_KEYSPACE,
+            HISTORY_CACHE_MEMORY_BYTES,
+            "forwarding history",
+        )?;
 
-        let database = Database::builder(&path)
-            .cache_size(HISTORY_CACHE_MEMORY_BYTES)
-            .open()
-            .with_context(|| format!("failed to open forwarding history at {}", path.display()))?;
-        let entries = database
-            .keyspace(HISTORY_KEYSPACE, KeyspaceCreateOptions::default)
-            .with_context(|| {
-                format!(
-                    "failed to open forwarding history keyspace at {}",
-                    path.display()
-                )
-            })?;
-
-        tracing::debug!(path = %path.display(), "forwarding history opened");
-
-        Ok(Self {
-            entries,
-            _database: database,
-            write_lock: Mutex::new(()),
-        })
+        Ok(Self { store })
     }
 
     /// Load recent forwarding targets.
@@ -64,7 +46,7 @@ impl ForwardHistory {
     /// async task.
     #[must_use]
     pub fn load(&self) -> Vec<String> {
-        match self.entries.get(HISTORY_KEY) {
+        match self.store.get(HISTORY_KEY) {
             Ok(value) => value.map(|value| parse_history(&value)).unwrap_or_default(),
             Err(error) => {
                 tracing::warn!(error = ?error, "forwarding history read failed");
@@ -89,8 +71,8 @@ impl ForwardHistory {
             return Ok(self.load());
         }
 
-        let _guard = self.lock_writes();
-        let mut entries = match self.entries.get(HISTORY_KEY) {
+        let _guard = self.store.lock_writes();
+        let mut entries = match self.store.get(HISTORY_KEY) {
             Ok(Some(value)) => parse_history(&value),
             Ok(None) => Vec::new(),
             Err(error) => {
@@ -101,21 +83,15 @@ impl ForwardHistory {
 
         entries.retain(|entry| entry != target);
         entries.insert(0, target.to_owned());
-        entries.truncate(MAX_ENTRIES);
+        entries.truncate(MAX_FORWARD_HISTORY);
 
         let value = entries.join("\n");
-        if let Err(error) = self.entries.insert(HISTORY_KEY, value.as_bytes()) {
+        if let Err(error) = self.store.insert(HISTORY_KEY, value.as_bytes()) {
             tracing::warn!(error = ?error, "failed to store forwarding history");
             return Err(error.into());
         }
 
         Ok(entries)
-    }
-
-    fn lock_writes(&self) -> MutexGuard<'_, ()> {
-        self.write_lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -124,7 +100,7 @@ fn parse_history(value: &[u8]) -> Vec<String> {
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .take(MAX_ENTRIES)
+        .take(MAX_FORWARD_HISTORY)
         .map(ToOwned::to_owned)
         .collect()
 }

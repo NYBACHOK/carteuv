@@ -1,6 +1,7 @@
 //! Persistent storage for raster tiles, histories and application options.
 
 pub mod forward_history;
+mod kv;
 pub mod options;
 pub mod tile_store;
 pub mod video_history;

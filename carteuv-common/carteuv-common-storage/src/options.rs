@@ -1,22 +1,15 @@
 //! Persistent application options.
 
-use std::{
-    path::PathBuf,
-    sync::{Mutex, MutexGuard},
-};
-
 use anyhow::Context;
-use fjall::{Database, Keyspace, KeyspaceCreateOptions};
+
+use crate::kv::{SingleKeyspace, resolve_path};
 
 const OPTIONS_KEYSPACE: &str = "options";
 const FONT_SIZE_KEY: &str = "font_size";
 const OPTIONS_CACHE_MEMORY_BYTES: u64 = 4 * 1024 * 1024;
 
 pub struct OptionsStore {
-    entries: Keyspace,
-    /// Keeps the database (and its background workers) alive.
-    _database: Database,
-    write_lock: Mutex<()>,
+    store: SingleKeyspace,
 }
 
 impl OptionsStore {
@@ -30,31 +23,16 @@ impl OptionsStore {
     /// Returns an error when no config directory can be determined or fjall
     /// cannot open the database.
     pub fn open() -> anyhow::Result<Self> {
-        let path = std::env::var_os("CARTEUV_SETTINGS")
-            .map(PathBuf::from)
-            .or_else(|| dirs::config_dir().map(|path| path.join("carteuv/settings")))
+        let path = resolve_path("CARTEUV_SETTINGS", dirs::config_dir, "carteuv/settings")
             .context("no config directory available for application options")?;
+        let store = SingleKeyspace::open(
+            &path,
+            OPTIONS_KEYSPACE,
+            OPTIONS_CACHE_MEMORY_BYTES,
+            "application options",
+        )?;
 
-        let database = Database::builder(&path)
-            .cache_size(OPTIONS_CACHE_MEMORY_BYTES)
-            .open()
-            .with_context(|| format!("failed to open application options at {}", path.display()))?;
-        let entries = database
-            .keyspace(OPTIONS_KEYSPACE, KeyspaceCreateOptions::default)
-            .with_context(|| {
-                format!(
-                    "failed to open application options keyspace at {}",
-                    path.display()
-                )
-            })?;
-
-        tracing::debug!(path = %path.display(), "application options opened");
-
-        Ok(Self {
-            entries,
-            _database: database,
-            write_lock: Mutex::new(()),
-        })
+        Ok(Self { store })
     }
 
     /// Load the persisted font size, if any.
@@ -63,7 +41,7 @@ impl OptionsStore {
     /// async task.
     #[must_use]
     pub fn font_size(&self) -> Option<f32> {
-        match self.entries.get(FONT_SIZE_KEY) {
+        match self.store.get(FONT_SIZE_KEY) {
             Ok(Some(value)) => {
                 let text = String::from_utf8_lossy(&value);
                 text.trim()
@@ -85,15 +63,9 @@ impl OptionsStore {
     ///
     /// Returns an error when the value cannot be stored.
     pub fn set_font_size(&self, size: f32) -> anyhow::Result<()> {
-        let _guard = self.lock_writes();
-        self.entries
+        let _guard = self.store.lock_writes();
+        self.store
             .insert(FONT_SIZE_KEY, size.to_string().as_bytes())
             .map_err(anyhow::Error::from)
-    }
-
-    fn lock_writes(&self) -> MutexGuard<'_, ()> {
-        self.write_lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }

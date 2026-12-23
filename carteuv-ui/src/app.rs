@@ -44,7 +44,7 @@ pub fn Carteuv() -> Element {
     let (window_width, window_height) = window_size();
     let workspace_height = (window_height - carteuv_ui_map::TOP_BAR_HEIGHT).max(1.0);
     let max_right_width = (window_width - carteuv_ui_map::LEFT_BAR_WIDTH - 240.0).max(280.0);
-    let right_width = right_panel_width();
+    let right_width = right_panel_width().clamp(280.0, max_right_width.max(280.0));
     let font_scale = vm.options.font_size / DEFAULT_FONT_SIZE;
     let app_style = format!(
         "--font-7: {:.2}px; --font-8: {:.2}px; --font-9: {:.2}px; --font-10: {:.2}px; --font-11: {:.2}px; --font-12: {:.2}px; --font-13: {:.2}px; --font-28: {:.2}px;",
@@ -380,40 +380,62 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
 #[component]
 #[allow(clippy::cast_possible_truncation)]
 fn FontSizeSlider(font_size: f32) -> Element {
-    const SLIDER_WIDTH: f64 = 180.0;
+    const SLIDER_WIDTH: f64 = 200.0;
 
     let shell = use_context::<Shell>();
     let dragging = use_signal(|| false);
+    let drag_left = use_signal(|| 0.0_f64);
+    let last_sent = use_signal(|| font_size);
     let fraction = f64::from((font_size - MIN_FONT_SIZE) / (MAX_FONT_SIZE - MIN_FONT_SIZE));
     let fraction = fraction.clamp(0.0, 1.0);
     let fill_style = format!("width:{:.1}%;", fraction * 100.0);
     let thumb_style = format!("left:{:.1}%;", fraction * 100.0);
 
-    let set_from_x = {
+    use_effect(use_reactive((&font_size,), move |(size,)| {
+        let mut last_sent = last_sent;
+
+        if last_sent.peek().to_bits() != size.to_bits() {
+            last_sent.set(size);
+        }
+    }));
+
+    let dispatch_size = {
         let shell = shell.clone();
+        let mut last_sent = last_sent;
+        move |next: f32| {
+            let next = next.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+
+            if next.to_bits() != last_sent().to_bits() {
+                last_sent.set(next);
+                shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(next)));
+            }
+        }
+    };
+    let set_from_x = {
+        let mut dispatch_size = dispatch_size.clone();
         move |x: f64| {
             let fraction = (x / SLIDER_WIDTH).clamp(0.0, 1.0);
             let next = (f64::from(MIN_FONT_SIZE)
                 + fraction * f64::from(MAX_FONT_SIZE - MIN_FONT_SIZE))
             .round() as f32;
-
-            if next.to_bits() != font_size.to_bits() {
-                shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(next)));
-            }
+            dispatch_size(next);
         }
     };
+    let mut dispatch_minus = dispatch_size.clone();
+    let mut dispatch_plus = dispatch_size.clone();
+    let mut dispatch_keys = dispatch_size;
+    let mut set_from_x_click = set_from_x.clone();
+    let mut set_from_x_drag = set_from_x;
 
     rsx! {
         div { class: "font-slider-controls",
             button {
                 class: "button compact",
                 title: "Decrease font size",
+                aria_label: "Decrease font size",
                 disabled: font_size <= MIN_FONT_SIZE,
-                onclick: {
-                    let shell = shell.clone();
-                    move |_| shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(font_size - 1.0)))
-                },
-                "A−"
+                onclick: move |_| dispatch_minus(font_size - 1.0),
+                "−"
             }
             div {
                 class: "font-slider",
@@ -423,45 +445,26 @@ fn FontSizeSlider(font_size: f32) -> Element {
                 aria_valuemin: "{MIN_FONT_SIZE}",
                 aria_valuemax: "{MAX_FONT_SIZE}",
                 aria_valuenow: "{font_size}",
-                onkeydown: {
-                    let shell = shell.clone();
-                    move |event| {
-                        let next = match event.key() {
-                            Key::Named(NamedKey::ArrowLeft) => font_size - 1.0,
-                            Key::Named(NamedKey::ArrowRight) => font_size + 1.0,
-                            Key::Named(NamedKey::Home) => MIN_FONT_SIZE,
-                            Key::Named(NamedKey::End) => MAX_FONT_SIZE,
-                            _ => return,
-                        };
-                        shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(next)));
-                    }
+                onkeydown: move |event| match event.key() {
+                    Key::Named(NamedKey::ArrowLeft) => dispatch_keys(font_size - 1.0),
+                    Key::Named(NamedKey::ArrowRight) => dispatch_keys(font_size + 1.0),
+                    Key::Named(NamedKey::Home) => dispatch_keys(MIN_FONT_SIZE),
+                    Key::Named(NamedKey::End) => dispatch_keys(MAX_FONT_SIZE),
+                    _ => {}
                 },
                 onmousedown: {
                     let mut dragging = dragging;
-                    let set_from_x = set_from_x.clone();
+                    let mut drag_left = drag_left;
                     move |event| {
                         if event.data().trigger_button() != Some(MouseButton::Primary) {
                             return;
                         }
+                        let point = event.data().client_coordinates();
+                        let local = event.data().element_coordinates().x;
+                        drag_left.set(point.x - local);
                         dragging.set(true);
-                        set_from_x(event.data().element_coordinates().x);
+                        set_from_x_click(local);
                     }
-                },
-                onmousemove: {
-                    let set_from_x = set_from_x.clone();
-                    move |event| {
-                        if dragging() && event.data().held_buttons().contains(MouseButton::Primary) {
-                            set_from_x(event.data().element_coordinates().x);
-                        }
-                    }
-                },
-                onmouseup: {
-                    let mut dragging = dragging;
-                    move |_| dragging.set(false)
-                },
-                onmouseleave: {
-                    let mut dragging = dragging;
-                    move |_| dragging.set(false)
                 },
                 div { class: "font-slider-track" }
                 div { class: "font-slider-fill", style: "{fill_style}" }
@@ -470,12 +473,28 @@ fn FontSizeSlider(font_size: f32) -> Element {
             button {
                 class: "button compact",
                 title: "Increase font size",
+                aria_label: "Increase font size",
                 disabled: font_size >= MAX_FONT_SIZE,
-                onclick: {
-                    let shell = shell.clone();
-                    move |_| shell.dispatch(Event::Ui(UiEvent::FontSizeChanged(font_size + 1.0)))
-                },
-                "A+"
+                onclick: move |_| dispatch_plus(font_size + 1.0),
+                "+"
+            }
+            if dragging() {
+                div {
+                    class: "drag-overlay resize-col",
+                    onmousemove: move |event| {
+                        if event.data().held_buttons().contains(MouseButton::Primary) {
+                            set_from_x_drag(event.data().client_coordinates().x - drag_left());
+                        }
+                    },
+                    onmouseup: {
+                        let mut dragging = dragging;
+                        move |_| dragging.set(false)
+                    },
+                    onmouseleave: {
+                        let mut dragging = dragging;
+                        move |_| dragging.set(false)
+                    },
+                }
             }
         }
     }
