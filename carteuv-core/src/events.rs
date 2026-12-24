@@ -5,9 +5,9 @@
 //! logic testable and independent from the transport.
 
 use crate::model::{
-    AppOptions, BatteryInfo, GeoPoint, GpsSample, MainPane, MapSource, MessageSample, MissionItem,
-    ParamValue, PositionSample, RightView, ScanResult, Stats, StatusText, TileData, TileKey,
-    VehicleInfo, VideoChannel, VideoFrame,
+    AppOptions, BatteryInfo, CommandAckKind, CommandAckResult, GeoPoint, GpsSample, MainPane,
+    MapSource, MessageSample, MissionItem, ParamValue, PositionSample, RightView, ScanResult,
+    Stats, StatusText, TileData, TileKey, VehicleInfo, VideoChannel, VideoFrame,
 };
 
 #[derive(Debug, Clone)]
@@ -18,6 +18,17 @@ pub enum Event {
     Ui(UiEvent),
     /// Transport lifecycle update.
     Link(LinkEvent),
+    /// The vehicle acknowledged a command with a `MAVLink` `COMMAND_ACK`.
+    CommandAck {
+        kind: CommandAckKind,
+        command: String,
+        result: CommandAckResult,
+    },
+    /// The shell did not observe a matching `COMMAND_ACK` in time.
+    CommandAckTimeout {
+        kind: CommandAckKind,
+        request_id: u64,
+    },
     /// A decoded GPS receiver sample.
     Gps(GpsSample),
     /// A decoded global position sample.

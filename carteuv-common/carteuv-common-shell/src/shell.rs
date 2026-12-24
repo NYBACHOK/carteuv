@@ -9,7 +9,9 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use carteuv_core::{AppOptions, CarteuvApp, Event, UiEvent, VideoChannel, ViewModel};
+use carteuv_core::{
+    AppOptions, CarteuvApp, CommandAckKind, Event, UiEvent, VideoChannel, ViewModel,
+};
 use crux_core::Core;
 use tokio::{
     runtime::{Builder, Handle, Runtime},
@@ -28,6 +30,7 @@ use carteuv_common_video::VideoClient;
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 const PARAM_STATUS_TTL: std::time::Duration = std::time::Duration::from_secs(2);
+const COMMAND_ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[derive(Clone)]
 pub struct Shell {
@@ -350,14 +353,32 @@ impl EffectRunner {
                 }
                 Effect::ArmDisarm(request) => {
                     let runner = self.clone();
+                    let events = self.events.clone();
+                    let operation = request.operation;
                     self.handle.spawn(async move {
-                        runner.link.set_armed(request.operation.arm).await;
+                        runner.link.set_armed(operation.arm).await;
+                        tokio::time::sleep(COMMAND_ACK_TIMEOUT).await;
+                        let _ = events
+                            .send(Event::CommandAckTimeout {
+                                kind: CommandAckKind::ArmDisarm,
+                                request_id: operation.request_id,
+                            })
+                            .await;
                     });
                 }
                 Effect::SetMode(request) => {
                     let runner = self.clone();
+                    let events = self.events.clone();
+                    let operation = request.operation;
                     self.handle.spawn(async move {
-                        runner.link.set_mode(request.operation.mode).await;
+                        runner.link.set_mode(operation.mode).await;
+                        tokio::time::sleep(COMMAND_ACK_TIMEOUT).await;
+                        let _ = events
+                            .send(Event::CommandAckTimeout {
+                                kind: CommandAckKind::SetMode,
+                                request_id: operation.request_id,
+                            })
+                            .await;
                     });
                 }
                 Effect::FetchTiles(request) => {

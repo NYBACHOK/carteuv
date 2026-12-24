@@ -16,10 +16,11 @@ use crate::{
         all_view_points, build_map_view, clamp_zoom, fit_view, missing_tile_requests, pan_center,
     },
     model::{
-        AppOptions, GeoPoint, GpsSample, InspectorView, LinkPhase, MAX_FONT_SIZE,
-        MAX_FORWARD_HISTORY, MIN_FONT_SIZE, MainPane, MapSource, MessageInfo, Model, ParamWrite,
-        ParamWriteState, ParamWriteView, RightPanelModel, RightView, Stats, VideoChannel,
-        VideoPaneView, VideoPanelView, ViewModel, flight_modes_for,
+        AppOptions, CommandAckKind, CommandAckResult, CommandAckView, GeoPoint, GpsSample,
+        InspectorView, LinkPhase, MAX_FONT_SIZE, MAX_FORWARD_HISTORY, MIN_FONT_SIZE, MainPane,
+        MapSource, MessageInfo, Model, ParamWrite, ParamWriteState, ParamWriteView,
+        RightPanelModel, RightView, Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel,
+        flight_modes_for,
     },
 };
 
@@ -215,8 +216,18 @@ impl crux_core::App for CarteuvApp {
                     if model.connection.phase == LinkPhase::Connected
                         && model.connection.vehicle.is_some()
                     {
+                        let request_id = model.next_command_request_id;
+                        model.next_command_request_id =
+                            model.next_command_request_id.wrapping_add(1);
+                        model.command_ack = Some(CommandAckView {
+                            kind: CommandAckKind::ArmDisarm,
+                            command: if arm { "Arm" } else { "Disarm" }.to_owned(),
+                            result: CommandAckResult::Pending,
+                            request_id,
+                        });
+
                         let command: Command<Effect, Event> =
-                            Command::notify_shell(ArmDisarmOperation { arm }).into();
+                            Command::notify_shell(ArmDisarmOperation { arm, request_id }).into();
                         commands.push(command);
                     }
                 }
@@ -230,12 +241,23 @@ impl crux_core::App for CarteuvApp {
                     model.connection.mode_menu_open = false;
                     if model.connection.phase == LinkPhase::Connected
                         && let Some(vehicle) = &model.connection.vehicle
-                        && flight_modes_for(&vehicle.autopilot, &vehicle.vehicle_type)
-                            .iter()
-                            .any(|candidate| candidate.id == mode)
+                        && let Some(mode_info) =
+                            flight_modes_for(&vehicle.autopilot, &vehicle.vehicle_type)
+                                .iter()
+                                .find(|candidate| candidate.id == mode)
                     {
+                        let request_id = model.next_command_request_id;
+                        model.next_command_request_id =
+                            model.next_command_request_id.wrapping_add(1);
+                        model.command_ack = Some(CommandAckView {
+                            kind: CommandAckKind::SetMode,
+                            command: format!("Mode {}", mode_info.name),
+                            result: CommandAckResult::Pending,
+                            request_id,
+                        });
+
                         let command: Command<Effect, Event> =
-                            Command::notify_shell(SetModeOperation { mode }).into();
+                            Command::notify_shell(SetModeOperation { mode, request_id }).into();
                         commands.push(command);
                     }
                 }
@@ -430,6 +452,7 @@ impl crux_core::App for CarteuvApp {
                     model.batteries.clear();
                     model.map.mission.clear();
                     model.param_writes.clear();
+                    model.command_ack = None;
                     model.connection.detail = format!("Connecting to {url}…");
                 }
                 LinkEvent::Connected {
@@ -456,6 +479,7 @@ impl crux_core::App for CarteuvApp {
                     model.batteries.clear();
                     model.map.mission.clear();
                     model.param_writes.clear();
+                    model.command_ack = None;
                     model.stats = Stats::default();
                 }
                 LinkEvent::Error(error) => {
@@ -467,9 +491,37 @@ impl crux_core::App for CarteuvApp {
                     model.batteries.clear();
                     model.map.mission.clear();
                     model.param_writes.clear();
+                    model.command_ack = None;
                     model.stats = Stats::default();
                 }
             },
+            Event::CommandAck {
+                kind,
+                command,
+                result,
+            } => {
+                if let Some(pending) = model.command_ack.as_mut()
+                    && pending.kind == kind
+                {
+                    pending.result = result;
+                } else {
+                    model.command_ack = Some(CommandAckView {
+                        kind,
+                        command,
+                        result,
+                        request_id: 0,
+                    });
+                }
+            }
+            Event::CommandAckTimeout { kind, request_id } => {
+                if let Some(pending) = model.command_ack.as_mut()
+                    && pending.kind == kind
+                    && pending.request_id == request_id
+                    && pending.result == CommandAckResult::Pending
+                {
+                    pending.result = CommandAckResult::TimedOut;
+                }
+            }
             Event::Gps(sample) => {
                 if gps_has_fix(&sample) {
                     if model.map.current.is_none() {
@@ -736,6 +788,7 @@ impl crux_core::App for CarteuvApp {
             proxy_history: model.proxy_history.clone(),
             proxy_history_open: model.proxy_history_open,
             options: model.options,
+            command_ack: model.command_ack.clone(),
             map,
             inspector: InspectorView {
                 messages,

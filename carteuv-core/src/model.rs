@@ -500,6 +500,35 @@ pub struct ParamWriteView {
     pub state: ParamWriteState,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandAckKind {
+    ArmDisarm,
+    SetMode,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandAckResult {
+    Pending,
+    Accepted,
+    TemporarilyRejected,
+    Denied,
+    Unsupported,
+    Failed,
+    InProgress,
+    Cancelled,
+    NotInControl,
+    TimedOut,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommandAckView {
+    pub kind: CommandAckKind,
+    pub command: String,
+    pub result: CommandAckResult,
+    pub request_id: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParamGroupView {
     pub name: String,
@@ -837,6 +866,8 @@ pub struct Model {
     pub proxy_history: Vec<String>,
     pub proxy_history_open: bool,
     pub options: AppOptions,
+    pub command_ack: Option<CommandAckView>,
+    pub next_command_request_id: u64,
     pub map: MapModel,
     pub inspector: InspectorModel,
     pub statustexts: Vec<StatusText>,
@@ -1177,6 +1208,7 @@ pub struct ViewModel {
     pub proxy_history: Vec<String>,
     pub proxy_history_open: bool,
     pub options: AppOptions,
+    pub command_ack: Option<CommandAckView>,
     pub map: MapView,
     pub inspector: InspectorView,
     pub statustexts: Vec<StatusText>,

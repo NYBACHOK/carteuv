@@ -20,15 +20,15 @@ use std::{
 };
 
 use carteuv_core::{
-    BatteryInfo, Event, GeoPoint, GpsSample, GpsSource, LinkEvent, PositionSample, Stats,
-    StatusText, VehicleInfo,
+    BatteryInfo, CommandAckKind, CommandAckResult, Event, GeoPoint, GpsSample, GpsSource,
+    LinkEvent, PositionSample, Stats, StatusText, VehicleInfo,
 };
 use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
         BATTERY_STATUS_DATA, COMMAND_LONG_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
         GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MavAutopilot, MavCmd, MavMessage,
-        MavModeFlag, MavParamType, MavState, MavType, PARAM_SET_DATA,
+        MavModeFlag, MavParamType, MavResult, MavState, MavType, PARAM_SET_DATA,
     },
 };
 use tokio::{
@@ -1117,6 +1117,13 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
         MavMessage::HOME_POSITION(data) => {
             events.push(Event::Home(home_point(data)));
         }
+        MavMessage::COMMAND_ACK(data) => {
+            events.push(Event::CommandAck {
+                kind: command_ack_kind(data.command),
+                command: command_ack_label(data.command),
+                result: command_ack_result(data.result),
+            });
+        }
         MavMessage::STATUSTEXT(data) => {
             events.push(Event::StatusText(StatusText {
                 id: 0,
@@ -1161,6 +1168,38 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
     }
 
     events
+}
+
+fn command_ack_kind(command: MavCmd) -> CommandAckKind {
+    match command {
+        MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => CommandAckKind::ArmDisarm,
+        MavCmd::MAV_CMD_DO_SET_MODE => CommandAckKind::SetMode,
+        _ => CommandAckKind::Other,
+    }
+}
+
+fn command_ack_label(command: MavCmd) -> String {
+    match command {
+        MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => "Arm/disarm".to_owned(),
+        MavCmd::MAV_CMD_DO_SET_MODE => "Set mode".to_owned(),
+        _ => enum_label(&format!("{command:?}"), "MAV_CMD_"),
+    }
+}
+
+fn command_ack_result(result: MavResult) -> CommandAckResult {
+    match result {
+        MavResult::MAV_RESULT_ACCEPTED => CommandAckResult::Accepted,
+        MavResult::MAV_RESULT_TEMPORARILY_REJECTED => CommandAckResult::TemporarilyRejected,
+        MavResult::MAV_RESULT_DENIED => CommandAckResult::Denied,
+        MavResult::MAV_RESULT_UNSUPPORTED
+        | MavResult::MAV_RESULT_COMMAND_LONG_ONLY
+        | MavResult::MAV_RESULT_COMMAND_INT_ONLY
+        | MavResult::MAV_RESULT_COMMAND_UNSUPPORTED_MAV_FRAME => CommandAckResult::Unsupported,
+        MavResult::MAV_RESULT_FAILED => CommandAckResult::Failed,
+        MavResult::MAV_RESULT_IN_PROGRESS => CommandAckResult::InProgress,
+        MavResult::MAV_RESULT_CANCELLED => CommandAckResult::Cancelled,
+        MavResult::MAV_RESULT_NOT_IN_CONTROL => CommandAckResult::NotInControl,
+    }
 }
 
 fn is_autopilot_heartbeat(data: &HEARTBEAT_DATA) -> bool {

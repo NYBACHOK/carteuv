@@ -189,6 +189,12 @@ The workspace MSRV is Rust 1.92 (required by the GStreamer bindings).
   `MAV_CMD_DO_SET_MODE` for ArduPilot vehicles only (custom mode ids differ
   between autopilots). UI state is updated from the next heartbeat, not
   optimistically.
+- Arm/disarm (`MAV_CMD_COMPONENT_ARM_DISARM`) and mode changes
+  (`MAV_CMD_DO_SET_MODE`) show a pending command chip and update it from
+  `COMMAND_ACK` (accepted, temporarily rejected, denied, unsupported, failed,
+  in progress, cancelled, not in control). If no acknowledgement arrives within
+  three seconds the chip shows `timed out`. Vehicle state still comes from the
+  next heartbeat.
 - Only autopilot heartbeats update the vehicle/mode state and target ids;
   gimbal/camera/GCS heartbeats are still visible in the inspector but do not
   replace the vehicle or redirect commands. For each connection the link

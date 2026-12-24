@@ -305,6 +305,30 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.command-ack {
+  max-width: 190px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border: 1px solid #1f2937;
+  border-radius: 999px;
+  background: #0b1220;
+  font-size: var(--font-10, 10px);
+}
+.command-ack.pending {
+  border-color: #92400e;
+  color: #fbbf24;
+}
+.command-ack.ok {
+  border-color: #166534;
+  color: #4ade80;
+}
+.command-ack.error {
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
 .dot {
   width: 8px;
   height: 8px;

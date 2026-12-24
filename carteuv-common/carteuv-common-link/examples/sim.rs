@@ -28,10 +28,11 @@ use anyhow::Context as _;
 use mavlink::{
     AsyncConnection, AsyncMavConnection, MavHeader,
     dialects::ardupilotmega::{
-        ATTITUDE_DATA, BATTERY_STATUS_DATA, GLOBAL_POSITION_INT_DATA, GPS_RAW_INT_DATA,
-        GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MISSION_ACK_DATA, MISSION_ITEM_INT_DATA,
-        MavAutopilot, MavCmd, MavFrame, MavMessage, MavMissionResult, MavModeFlag, MavState,
-        MavType, NAV_CONTROLLER_OUTPUT_DATA, PARAM_VALUE_DATA, STATUSTEXT_DATA, VFR_HUD_DATA,
+        ATTITUDE_DATA, BATTERY_STATUS_DATA, COMMAND_ACK_DATA, GLOBAL_POSITION_INT_DATA,
+        GPS_RAW_INT_DATA, GPS2_RAW_DATA, HEARTBEAT_DATA, HOME_POSITION_DATA, MISSION_ACK_DATA,
+        MISSION_ITEM_INT_DATA, MavAutopilot, MavCmd, MavFrame, MavMessage, MavMissionResult,
+        MavModeFlag, MavResult, MavState, MavType, NAV_CONTROLLER_OUTPUT_DATA, PARAM_VALUE_DATA,
+        STATUSTEXT_DATA, VFR_HUD_DATA,
     },
     types::CharArray,
 };
@@ -106,18 +107,30 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(async move {
         loop {
             match receive_connection.recv().await {
-                Ok((_header, MavMessage::COMMAND_LONG(data))) => match data.command {
-                    MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
-                        receive_armed.store(data.param1 > 0.5, Ordering::Relaxed);
-                    }
-                    MavCmd::MAV_CMD_DO_SET_MODE => {
-                        let custom_mode_flag = (data.param1.round() as u32) & 1 != 0;
-                        if custom_mode_flag && data.param2.is_finite() && data.param2 >= 0.0 {
-                            receive_mode.store(data.param2 as u32, Ordering::Relaxed);
+                Ok((_header, MavMessage::COMMAND_LONG(data))) => {
+                    let result = match data.command {
+                        MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
+                            receive_armed.store(data.param1 > 0.5, Ordering::Relaxed);
+                            MavResult::MAV_RESULT_ACCEPTED
                         }
-                    }
-                    _ => {}
-                },
+                        MavCmd::MAV_CMD_DO_SET_MODE => {
+                            let custom_mode_flag = (data.param1.round() as u32) & 1 != 0;
+                            if custom_mode_flag && data.param2.is_finite() && data.param2 >= 0.0 {
+                                receive_mode.store(data.param2 as u32, Ordering::Relaxed);
+                                MavResult::MAV_RESULT_ACCEPTED
+                            } else {
+                                MavResult::MAV_RESULT_FAILED
+                            }
+                        }
+                        _ => MavResult::MAV_RESULT_UNSUPPORTED,
+                    };
+
+                    let ack = MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+                        command: data.command,
+                        result,
+                    });
+                    send_sim_message(&receive_connection, &ack).await;
+                }
                 Ok((_header, MavMessage::PARAM_SET(data))) => {
                     let name = char_array_string(&data.param_id);
 

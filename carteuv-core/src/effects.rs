@@ -49,6 +49,7 @@ impl Operation for SetParamOperation {
 #[derive(Debug, Clone)]
 pub struct ArmDisarmOperation {
     pub arm: bool,
+    pub request_id: u64,
 }
 
 impl Operation for ArmDisarmOperation {
@@ -58,6 +59,7 @@ impl Operation for ArmDisarmOperation {
 #[derive(Debug, Clone)]
 pub struct SetModeOperation {
     pub mode: u32,
+    pub request_id: u64,
 }
 
 impl Operation for SetModeOperation {
@@ -135,8 +137,12 @@ impl Operation for VideoStopOperation {
 ///   resolved indicator.
 /// * `RecordForwardHistory` reports through
 ///   [`Event::ForwardHistory`](crate::Event::ForwardHistory).
-/// * `Render`, `RequestParams`, `SetForwarding`, `ArmDisarm`, `SetMode` and
-///   `SaveOptions` are best-effort actions.
+/// * `ArmDisarm` and `SetMode` report through
+///   [`Event::CommandAck`](crate::Event::CommandAck), or
+///   [`Event::CommandAckTimeout`](crate::Event::CommandAckTimeout) when no
+///   matching acknowledgement arrives.
+/// * `Render`, `RequestParams`, `SetForwarding` and `SaveOptions` are
+///   best-effort actions.
 #[crux_core::macros::effect]
 pub enum Effect {
     Render(RenderOperation),
