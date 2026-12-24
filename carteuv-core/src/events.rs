@@ -23,6 +23,7 @@ pub enum Event {
         kind: CommandAckKind,
         command: String,
         result: CommandAckResult,
+        request_id: u64,
     },
     /// The shell did not observe a matching `COMMAND_ACK` in time.
     CommandAckTimeout {

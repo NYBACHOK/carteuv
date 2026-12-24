@@ -509,7 +509,6 @@ pub enum CommandAckKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandAckResult {
-    Pending,
     Accepted,
     TemporarilyRejected,
     Denied,
@@ -518,6 +517,12 @@ pub enum CommandAckResult {
     InProgress,
     Cancelled,
     NotInControl,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandAckState {
+    Pending,
+    Result(CommandAckResult),
     TimedOut,
 }
 
@@ -525,7 +530,7 @@ pub enum CommandAckResult {
 pub struct CommandAckView {
     pub kind: CommandAckKind,
     pub command: String,
-    pub result: CommandAckResult,
+    pub state: CommandAckState,
     pub request_id: u64,
 }
 

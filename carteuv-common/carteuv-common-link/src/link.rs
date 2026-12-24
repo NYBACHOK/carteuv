@@ -196,6 +196,43 @@ async fn forward_loop(mut rx: mpsc::Receiver<ForwardCommand>, tx: mpsc::Sender<F
     }
 }
 
+#[derive(Debug, Default)]
+struct CommandAcks {
+    pending: Mutex<Vec<PendingCommand>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PendingCommand {
+    kind: CommandAckKind,
+    request_id: u64,
+}
+
+impl CommandAcks {
+    async fn register(&self, kind: CommandAckKind, request_id: u64) {
+        self.pending
+            .lock()
+            .await
+            .push(PendingCommand { kind, request_id });
+    }
+
+    async fn forget(&self, kind: CommandAckKind, request_id: u64) {
+        self.pending
+            .lock()
+            .await
+            .retain(|pending| pending.kind != kind || pending.request_id != request_id);
+    }
+
+    async fn acknowledge(&self, kind: CommandAckKind) -> Option<u64> {
+        let mut pending = self.pending.lock().await;
+        let index = pending.iter().position(|pending| pending.kind == kind)?;
+        Some(pending.remove(index).request_id)
+    }
+
+    async fn clear(&self) {
+        self.pending.lock().await.clear();
+    }
+}
+
 #[derive(Default)]
 struct ParamAcks {
     waiters: Mutex<Vec<ParamWaiter>>,
@@ -272,6 +309,7 @@ pub struct LinkManager {
     component_id: Arc<AtomicU8>,
     sequence: Arc<AtomicU8>,
     param_acks: Arc<ParamAcks>,
+    command_acks: Arc<CommandAcks>,
 }
 
 impl Clone for LinkManager {
@@ -287,6 +325,7 @@ impl Clone for LinkManager {
             component_id: Arc::clone(&self.component_id),
             sequence: Arc::clone(&self.sequence),
             param_acks: Arc::clone(&self.param_acks),
+            command_acks: Arc::clone(&self.command_acks),
         }
     }
 }
@@ -307,6 +346,7 @@ impl LinkManager {
             component_id: Arc::new(AtomicU8::new(1)),
             sequence: Arc::new(AtomicU8::new(0)),
             param_acks: Arc::new(ParamAcks::default()),
+            command_acks: Arc::new(CommandAcks::default()),
         }
     }
 
@@ -317,6 +357,7 @@ impl LinkManager {
         self.system_id.store(1, Ordering::Relaxed);
         self.component_id.store(1, Ordering::Relaxed);
         self.sequence.store(0, Ordering::Relaxed);
+        self.command_acks.clear().await;
 
         let url = normalize_url(&url);
         let _ = self
@@ -364,6 +405,7 @@ impl LinkManager {
         let reader_sequence = Arc::clone(&self.sequence);
         let reader_active = Arc::clone(&self.active);
         let reader_param_acks = Arc::clone(&self.param_acks);
+        let reader_command_acks = Arc::clone(&self.command_acks);
         let reader_url = url;
 
         let reader = self.handle.spawn(async move {
@@ -378,6 +420,7 @@ impl LinkManager {
                 reader_sequence,
                 reader_active,
                 reader_param_acks,
+                reader_command_acks,
                 reader_alive,
                 reader_url,
                 started,
@@ -430,6 +473,7 @@ impl LinkManager {
     }
 
     async fn disconnect_inner(&self) {
+        self.command_acks.clear().await;
         let active = self.active.lock().await.take();
 
         if let Some(active) = active {
@@ -519,7 +563,7 @@ impl LinkManager {
         confirmed
     }
 
-    pub async fn set_armed(&self, arm: bool) {
+    pub async fn set_armed(&self, arm: bool, request_id: u64) {
         let connection = {
             let active = self.active.lock().await;
             active.as_ref().map(|active| Arc::clone(&active.connection))
@@ -542,13 +586,19 @@ impl LinkManager {
             param7: 0.0,
         });
         let header = gcs_header(&self.sequence);
+        self.command_acks
+            .register(CommandAckKind::ArmDisarm, request_id)
+            .await;
 
         if let Err(error) = connection.send(&header, &message).await {
+            self.command_acks
+                .forget(CommandAckKind::ArmDisarm, request_id)
+                .await;
             tracing::warn!(error = ?error, arm, "failed to send arm/disarm command");
         }
     }
 
-    pub async fn set_mode(&self, mode: u32) {
+    pub async fn set_mode(&self, mode: u32, request_id: u64) {
         let connection = {
             let active = self.active.lock().await;
             active.as_ref().map(|active| Arc::clone(&active.connection))
@@ -577,8 +627,14 @@ impl LinkManager {
             param7: 0.0,
         });
         let header = gcs_header(&self.sequence);
+        self.command_acks
+            .register(CommandAckKind::SetMode, request_id)
+            .await;
 
         if let Err(error) = connection.send(&header, &message).await {
+            self.command_acks
+                .forget(CommandAckKind::SetMode, request_id)
+                .await;
             tracing::warn!(error = ?error, mode, "failed to send set-mode command");
         }
     }
@@ -652,6 +708,7 @@ async fn read_loop(
     sequence: Arc<AtomicU8>,
     active: Arc<Mutex<Option<ActiveLink>>>,
     param_acks: Arc<ParamAcks>,
+    command_acks: Arc<CommandAcks>,
     alive: Arc<AtomicBool>,
     url: String,
     started: Instant,
@@ -762,7 +819,24 @@ async fn read_loop(
                     }
                 }
 
-                for event in decode_message(header, message.as_ref()) {
+                let mut decoded = decode_message(header, message.as_ref());
+
+                if let MavMessage::COMMAND_ACK(data) = message.as_ref()
+                    && vehicle_target == Some((vehicle_system, header.component_id))
+                {
+                    let (kind, label) = command_ack_info(data.command);
+
+                    if let Some(request_id) = command_acks.acknowledge(kind).await {
+                        decoded.push(Event::CommandAck {
+                            kind,
+                            command: label,
+                            result: command_ack_result(data.result),
+                            request_id,
+                        });
+                    }
+                }
+
+                for event in decoded {
                     if !accept_heartbeat && matches!(&event, Event::Heartbeat(_)) {
                         continue;
                     }
@@ -1117,13 +1191,6 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
         MavMessage::HOME_POSITION(data) => {
             events.push(Event::Home(home_point(data)));
         }
-        MavMessage::COMMAND_ACK(data) => {
-            events.push(Event::CommandAck {
-                kind: command_ack_kind(data.command),
-                command: command_ack_label(data.command),
-                result: command_ack_result(data.result),
-            });
-        }
         MavMessage::STATUSTEXT(data) => {
             events.push(Event::StatusText(StatusText {
                 id: 0,
@@ -1170,19 +1237,16 @@ fn decode_message(header: MavHeader, message: &MavMessage) -> Vec<Event> {
     events
 }
 
-fn command_ack_kind(command: MavCmd) -> CommandAckKind {
+fn command_ack_info(command: MavCmd) -> (CommandAckKind, String) {
     match command {
-        MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => CommandAckKind::ArmDisarm,
-        MavCmd::MAV_CMD_DO_SET_MODE => CommandAckKind::SetMode,
-        _ => CommandAckKind::Other,
-    }
-}
-
-fn command_ack_label(command: MavCmd) -> String {
-    match command {
-        MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => "Arm/disarm".to_owned(),
-        MavCmd::MAV_CMD_DO_SET_MODE => "Set mode".to_owned(),
-        _ => enum_label(&format!("{command:?}"), "MAV_CMD_"),
+        MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
+            (CommandAckKind::ArmDisarm, "Arm/disarm".to_owned())
+        }
+        MavCmd::MAV_CMD_DO_SET_MODE => (CommandAckKind::SetMode, "Set mode".to_owned()),
+        _ => (
+            CommandAckKind::Other,
+            enum_label(&format!("{command:?}"), "MAV_CMD_"),
+        ),
     }
 }
 

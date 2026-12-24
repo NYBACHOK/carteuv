@@ -356,7 +356,10 @@ impl EffectRunner {
                     let events = self.events.clone();
                     let operation = request.operation;
                     self.handle.spawn(async move {
-                        runner.link.set_armed(operation.arm).await;
+                        runner
+                            .link
+                            .set_armed(operation.arm, operation.request_id)
+                            .await;
                         tokio::time::sleep(COMMAND_ACK_TIMEOUT).await;
                         let _ = events
                             .send(Event::CommandAckTimeout {
@@ -371,7 +374,10 @@ impl EffectRunner {
                     let events = self.events.clone();
                     let operation = request.operation;
                     self.handle.spawn(async move {
-                        runner.link.set_mode(operation.mode).await;
+                        runner
+                            .link
+                            .set_mode(operation.mode, operation.request_id)
+                            .await;
                         tokio::time::sleep(COMMAND_ACK_TIMEOUT).await;
                         let _ = events
                             .send(Event::CommandAckTimeout {

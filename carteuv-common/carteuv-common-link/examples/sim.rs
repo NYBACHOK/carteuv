@@ -404,7 +404,7 @@ async fn send_sim_message(connection: &Arc<AsyncConnection<MavMessage>>, message
     };
 
     if let Err(error) = connection.send(&header, message).await {
-        tracing::debug!(error = ?error, "simulator mission response failed");
+        tracing::debug!(error = ?error, "simulator response failed");
     }
 }
 

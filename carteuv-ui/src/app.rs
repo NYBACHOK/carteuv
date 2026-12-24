@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use carteuv_common_shell::Shell;
 use carteuv_core::{
-    CommandAckResult, DEFAULT_FONT_SIZE, Event, LinkPhase, MAX_FONT_SIZE, MIN_FONT_SIZE, MainPane,
-    UiEvent, ViewModel, flight_modes_for,
+    CommandAckResult, CommandAckState, DEFAULT_FONT_SIZE, Event, LinkPhase, MAX_FONT_SIZE,
+    MIN_FONT_SIZE, MainPane, UiEvent, ViewModel, flight_modes_for,
 };
 use dioxus::{html::input_data::MouseButton, prelude::*};
 
@@ -136,17 +136,27 @@ fn TopBar(vm: Arc<ViewModel>) -> Element {
     let font_size = vm.options.font_size;
     let command_ack = vm.command_ack.clone();
     let command_ack_view = command_ack.map(|ack| {
-        let (class, suffix) = match ack.result {
-            CommandAckResult::Pending => ("command-ack pending", "…"),
-            CommandAckResult::Accepted => ("command-ack ok", " accepted"),
-            CommandAckResult::TemporarilyRejected => ("command-ack error", " temporarily rejected"),
-            CommandAckResult::Denied => ("command-ack error", " denied"),
-            CommandAckResult::Unsupported => ("command-ack error", " unsupported"),
-            CommandAckResult::Failed => ("command-ack error", " failed"),
-            CommandAckResult::InProgress => ("command-ack pending", " in progress"),
-            CommandAckResult::Cancelled => ("command-ack error", " cancelled"),
-            CommandAckResult::NotInControl => ("command-ack error", " not in control"),
-            CommandAckResult::TimedOut => ("command-ack error", " timed out"),
+        let (class, suffix) = match ack.state {
+            CommandAckState::Pending => ("command-ack pending", "…"),
+            CommandAckState::TimedOut => ("command-ack error", " timed out"),
+            CommandAckState::Result(CommandAckResult::Accepted) => ("command-ack ok", " accepted"),
+            CommandAckState::Result(CommandAckResult::TemporarilyRejected) => {
+                ("command-ack error", " temporarily rejected")
+            }
+            CommandAckState::Result(CommandAckResult::Denied) => ("command-ack error", " denied"),
+            CommandAckState::Result(CommandAckResult::Unsupported) => {
+                ("command-ack error", " unsupported")
+            }
+            CommandAckState::Result(CommandAckResult::Failed) => ("command-ack error", " failed"),
+            CommandAckState::Result(CommandAckResult::InProgress) => {
+                ("command-ack pending", " in progress")
+            }
+            CommandAckState::Result(CommandAckResult::Cancelled) => {
+                ("command-ack error", " cancelled")
+            }
+            CommandAckState::Result(CommandAckResult::NotInControl) => {
+                ("command-ack error", " not in control")
+            }
         };
         (class, format!("{}{}", ack.command, suffix))
     });

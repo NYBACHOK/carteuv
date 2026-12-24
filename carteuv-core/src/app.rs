@@ -16,7 +16,7 @@ use crate::{
         all_view_points, build_map_view, clamp_zoom, fit_view, missing_tile_requests, pan_center,
     },
     model::{
-        AppOptions, CommandAckKind, CommandAckResult, CommandAckView, GeoPoint, GpsSample,
+        AppOptions, CommandAckKind, CommandAckState, CommandAckView, GeoPoint, GpsSample,
         InspectorView, LinkPhase, MAX_FONT_SIZE, MAX_FORWARD_HISTORY, MIN_FONT_SIZE, MainPane,
         MapSource, MessageInfo, Model, ParamWrite, ParamWriteState, ParamWriteView,
         RightPanelModel, RightView, Stats, VideoChannel, VideoPaneView, VideoPanelView, ViewModel,
@@ -216,15 +216,11 @@ impl crux_core::App for CarteuvApp {
                     if model.connection.phase == LinkPhase::Connected
                         && model.connection.vehicle.is_some()
                     {
-                        let request_id = model.next_command_request_id;
-                        model.next_command_request_id =
-                            model.next_command_request_id.wrapping_add(1);
-                        model.command_ack = Some(CommandAckView {
-                            kind: CommandAckKind::ArmDisarm,
-                            command: if arm { "Arm" } else { "Disarm" }.to_owned(),
-                            result: CommandAckResult::Pending,
-                            request_id,
-                        });
+                        let request_id = begin_command(
+                            model,
+                            CommandAckKind::ArmDisarm,
+                            if arm { "Arm" } else { "Disarm" }.to_owned(),
+                        );
 
                         let command: Command<Effect, Event> =
                             Command::notify_shell(ArmDisarmOperation { arm, request_id }).into();
@@ -246,15 +242,11 @@ impl crux_core::App for CarteuvApp {
                                 .iter()
                                 .find(|candidate| candidate.id == mode)
                     {
-                        let request_id = model.next_command_request_id;
-                        model.next_command_request_id =
-                            model.next_command_request_id.wrapping_add(1);
-                        model.command_ack = Some(CommandAckView {
-                            kind: CommandAckKind::SetMode,
-                            command: format!("Mode {}", mode_info.name),
-                            result: CommandAckResult::Pending,
-                            request_id,
-                        });
+                        let request_id = begin_command(
+                            model,
+                            CommandAckKind::SetMode,
+                            format!("Mode {}", mode_info.name),
+                        );
 
                         let command: Command<Effect, Event> =
                             Command::notify_shell(SetModeOperation { mode, request_id }).into();
@@ -497,29 +489,24 @@ impl crux_core::App for CarteuvApp {
             },
             Event::CommandAck {
                 kind,
-                command,
                 result,
+                request_id,
+                ..
             } => {
                 if let Some(pending) = model.command_ack.as_mut()
                     && pending.kind == kind
+                    && pending.request_id == request_id
                 {
-                    pending.result = result;
-                } else {
-                    model.command_ack = Some(CommandAckView {
-                        kind,
-                        command,
-                        result,
-                        request_id: 0,
-                    });
+                    pending.state = CommandAckState::Result(result);
                 }
             }
             Event::CommandAckTimeout { kind, request_id } => {
                 if let Some(pending) = model.command_ack.as_mut()
                     && pending.kind == kind
                     && pending.request_id == request_id
-                    && pending.result == CommandAckResult::Pending
+                    && pending.state == CommandAckState::Pending
                 {
-                    pending.result = CommandAckResult::TimedOut;
+                    pending.state = CommandAckState::TimedOut;
                 }
             }
             Event::Gps(sample) => {
@@ -938,6 +925,18 @@ fn gps_has_fix(sample: &GpsSample) -> bool {
     sample.fix_type >= 2
         && sample.point.is_valid()
         && (sample.point.lat != 0.0 || sample.point.lon != 0.0)
+}
+
+fn begin_command(model: &mut Model, kind: CommandAckKind, command: String) -> u64 {
+    let request_id = model.next_command_request_id;
+    model.next_command_request_id = model.next_command_request_id.wrapping_add(1);
+    model.command_ack = Some(CommandAckView {
+        kind,
+        command,
+        state: CommandAckState::Pending,
+        request_id,
+    });
+    request_id
 }
 
 fn param_values_match(actual: f32, requested: f32) -> bool {
